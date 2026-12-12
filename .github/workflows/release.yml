@@ -19,8 +19,13 @@
 #            when the installer is not code-signed.
 #   draft    (Linux, may write releases) the draft GitHub release with the
 #            notes, the installer, the zip, the per-file list, SHA256SUMS.
-#   release  (Windows, environment "release": waits for a reviewer, who
-#            tests the draft first) signs the manifest, runs the update test
+#   approve  (Linux, environment "release-approval": a required reviewer,
+#            no secret) runs only for a minor or major release or a security
+#            release, and waits for the reviewer, who tests the draft first.
+#            A patch release (same major.minor as the previous published
+#            release, no security reason) skips it: no click.
+#   release  (Windows, environment "release": the secrets, no reviewer; runs
+#            after approve, or when approve was skipped) signs the manifest, runs the update test
 #            from the previous release with it, copies the update server's
 #            tree to the R2 bucket behind dl.hunebrowser.app (files first,
 #            installers under releases/<version>/), publishes the GitHub
@@ -42,6 +47,10 @@
 # throwaway key, copies everything into a local bucket under
 # ci-selftest/<run id>/ and verifies it there with the same script as the
 # verify job. Nothing reaches GitHub releases, R2 or the site.
+#
+# Environments: "release" holds the secrets and has no required reviewer;
+# "release-approval" holds the required reviewer and no secret. Both allow
+# only the same tags and branches (gecko/docs/releases.md, "Setup").
 #
 # Secrets of the environment "release" (gh secret set <name> --env release):
 # HUNE_RELEASE_KEY, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
@@ -84,6 +93,8 @@ jobs:
       previous: ${{ steps.facts.outputs.previous }}
       rollout: ${{ steps.facts.outputs.rollout }}
       dry_run: ${{ steps.mode.outputs.dry_run }}
+      bump: ${{ steps.facts.outputs.bump }}
+      needs_approval: ${{ steps.facts.outputs.needs_approval }}
     defaults:
       run:
         shell: bash
@@ -203,7 +214,34 @@ jobs:
           # A security release (a security: commit since $previous, a line
           # "security: true" in the tag message, or a new Firefox runtime)
           # starts at 100; its reasons are printed on stderr.
-          rollout="$(deno run -A hune/release.ts initial-rollout "$version" "$RUNNER_TEMP/tag-message.txt" "$previous" "$GITHUB_SHA")"
+          rollout="$(deno run -A hune/release.ts initial-rollout "$version" "$RUNNER_TEMP/tag-message.txt" "$previous" "$GITHUB_SHA" 2> "$RUNNER_TEMP/rollout.err")"
+          cat "$RUNNER_TEMP/rollout.err" >&2
+          security=false
+          if grep -q '^security release:' "$RUNNER_TEMP/rollout.err"; then security=true; fi
+          # Bump kind from the version against the previous published
+          # release: patch (same major.minor, higher patch), minor, major.
+          # The first release, or anything that does not parse, is major.
+          bump=major
+          if [ "$previous" != "-" ]; then
+            cur="${version%%[-+]*}"
+            prev="${previous#v}"; prev="${prev%%[-+]*}"
+            re='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
+            if [[ "$cur" =~ $re ]]; then
+              c1=${BASH_REMATCH[1]}; c2=${BASH_REMATCH[2]}; c3=${BASH_REMATCH[3]}
+              if [[ "$prev" =~ $re ]]; then
+                p1=${BASH_REMATCH[1]}; p2=${BASH_REMATCH[2]}; p3=${BASH_REMATCH[3]}
+                if [ "$c1" -ne "$p1" ]; then bump=major
+                elif [ "$c2" -ne "$p2" ]; then bump=minor
+                elif [ "$c3" -gt "$p3" ]; then bump=patch
+                fi
+              fi
+            fi
+          fi
+          if [ "$bump" != patch ] || [ "$security" = true ]; then
+            needs_approval=true
+          else
+            needs_approval=false
+          fi
           # CHANGELOG.md's section (written by deno task release, maybe
           # reworded by hand), else the commit subjects.
           if ! deno run -A hune/release-cut.ts notes "$version" > "$RUNNER_TEMP/notes.md"; then
@@ -213,10 +251,17 @@ jobs:
             echo "version=$version"
             echo "previous=$previous"
             echo "rollout=$rollout"
+            echo "bump=$bump"
+            echo "needs_approval=$needs_approval"
           } >> "$GITHUB_OUTPUT"
           {
             echo "### Hune $version"
             echo "Previous release: $previous. First rollout: $rollout %."
+            if [ "$needs_approval" = true ]; then
+              echo "Approval: required ($bump release, security: $security). A reviewer must approve the environment release-approval."
+            else
+              echo "Approval: not required (patch release, no security reason). The release job runs without a click."
+            fi
             echo
             cat "$RUNNER_TEMP/notes.md"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -544,12 +589,39 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Hune $VERSION" --notes-file rel/notes/notes.md rel/assets/*
 
-  # After approval only (environment "release", which also allows only tags
-  # v* and the branches main and release/*): the release key and the R2
-  # keys are secrets of that environment, read by no other job.
+  # The human gate: only for a minor or major release, or a security
+  # release (guard's needs_approval). The environment release-approval has
+  # the required reviewer and no secret. A patch release skips this job.
+  approve:
+    needs: [guard, draft]
+    if: ${{ needs.guard.outputs.dry_run != 'true' && needs.guard.outputs.needs_approval == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        env:
+          BUMP: ${{ needs.guard.outputs.bump }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          echo "### Hune $VERSION approved ($BUMP release): the release job can run." >> "$GITHUB_STEP_SUMMARY"
+
+  # Runs after approve, or when approve was skipped because the release is a
+  # patch with no security reason. A rejected, failed or cancelled approve
+  # blocks it. The environment "release" (tags v* and the branches main and
+  # release/* only, no reviewer): the release key and the R2 keys are
+  # secrets of that environment, read by no other job.
   release:
-    needs: [guard, build, draft]
-    if: ${{ needs.guard.outputs.dry_run != 'true' }}
+    needs: [guard, build, draft, approve]
+    if: >-
+      ${{ !cancelled()
+      && needs.guard.outputs.dry_run != 'true'
+      && needs.guard.result == 'success'
+      && needs.build.result == 'success'
+      && needs.draft.result == 'success'
+      && (needs.approve.result == 'success'
+      || (needs.approve.result == 'skipped' && needs.guard.outputs.needs_approval != 'true')) }}
     runs-on: windows-latest
     timeout-minutes: 90
     environment: release

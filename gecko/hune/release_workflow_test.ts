@@ -258,3 +258,90 @@ Deno.test("release: notes warn of an unsigned installer; the live path is verifi
   assert(verify.includes('--rollout "$ROLLOUT"'));
   assert(!verify.includes("secrets."));
 });
+
+Deno.test("release: approval is a separate job, needed only for minor, major and security releases", () => {
+  const all = jobs(read("release.yml"));
+  const guard = all.get("guard") ?? "";
+  const approve = all.get("approve") ?? "";
+  const release = all.get("release") ?? "";
+  // The gate: its own environment, no secret, no write permission, skipped
+  // in a dry run and when guard says no approval is needed.
+  assert(/^ {4}environment: release-approval$/m.test(approve));
+  assert(!approve.includes("secrets."), "the approval job reads no secret");
+  assert(/^ {4}permissions: \{\}$/m.test(approve));
+  assert(approve.includes("needs.guard.outputs.dry_run != 'true'"));
+  assert(approve.includes("needs.guard.outputs.needs_approval == 'true'"));
+  assert(/needs: \[guard, draft\]/.test(approve), "after the draft exists");
+  // The release job keeps the environment with the secrets, needs the gate,
+  // and runs without it only when guard did not ask for it; a rejected,
+  // failed or cancelled approval never lets it through.
+  assert(/^ {4}environment: release$/m.test(release));
+  assert(/needs: \[guard, build, draft, approve\]/.test(release));
+  assert(release.includes("needs.approve.result == 'success'"));
+  assert(
+    release.includes(
+      "needs.approve.result == 'skipped' && needs.guard.outputs.needs_approval != 'true'",
+    ),
+  );
+  assert(!release.includes("approve.result != 'failure'"));
+  assert(release.includes("needs.guard.result == 'success'"));
+  assert(release.includes("needs.build.result == 'success'"));
+  assert(release.includes("needs.draft.result == 'success'"));
+  // verify still follows release.
+  assert(/needs: \[guard, release\]/.test(all.get("verify") ?? ""));
+  // Guard exposes the decision.
+  assert(/^ {6}bump: \$\{\{ steps\.facts\.outputs\.bump \}\}$/m.test(guard));
+  assert(
+    /^ {6}needs_approval: \$\{\{ steps\.facts\.outputs\.needs_approval \}\}$/m
+      .test(guard),
+  );
+  assert(guard.includes("Approval: "), "the decision is in the summary");
+});
+
+/** The guard's bump and approval rules, run for real in bash. */
+async function decide(
+  version: string,
+  previous: string,
+  security: boolean,
+): Promise<{ bump: string; needs: string }> {
+  const guard = jobs(read("release.yml")).get("guard") ?? "";
+  const facts = steps(guard).find((s) => s.includes("id: facts")) ?? "";
+  const run = /run: \|\n((?: {10}.*\n?|\n)+)/.exec(facts)?.[1] ?? "";
+  const a = run.indexOf("          security=false");
+  const b = run.indexOf('          {\n            echo "version=');
+  assert(a >= 0 && b > a, "the decision block");
+  const block = run.slice(a, b).replace(
+    /^ {10}if grep -q .*$/m,
+    `          security=${security}`,
+  ).replace(/^ {10}security=false$/m, "");
+  const script = `version=${version}\nprevious=${previous}\n${block}\n` +
+    'echo "$bump $needs_approval"\n';
+  const out = await new Deno.Command("bash", {
+    args: ["-c", script],
+    stdout: "piped",
+  }).output();
+  const [bump, needs] = new TextDecoder().decode(out.stdout).trim().split(" ");
+  return { bump, needs };
+}
+
+Deno.test("release: patch needs no approval; minor, major, security and the first release do", async () => {
+  const cases: [string, string, boolean, string, string][] = [
+    ["1.0.1", "v1.0.0", false, "patch", "false"],
+    ["1.0.7", "v1.0.6", false, "patch", "false"],
+    ["1.0.1", "v1.0.0", true, "patch", "true"], // security or runtime change
+    ["1.1.0", "v1.0.3", false, "minor", "true"],
+    ["2.0.0", "v1.4.2", false, "major", "true"],
+    ["1.0.0", "-", false, "major", "true"], // the first release
+    ["1.0.0", "-", true, "major", "true"],
+    ["1.0.0", "v1.0.0", false, "major", "true"], // not above: fail safe
+    ["1.0.0", "v1.0.1", false, "major", "true"],
+    ["not-a-version", "v1.0.0", false, "major", "true"],
+  ];
+  for (const [version, previous, security, bump, needs] of cases) {
+    assertEquals(
+      await decide(version, previous, security),
+      { bump, needs },
+      `${version} after ${previous}, security ${security}`,
+    );
+  }
+});
