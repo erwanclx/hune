@@ -307,6 +307,7 @@ const RECTS = `
     newTab: R(document.getElementById("vertical-tabs-newtab-button")),
     dots: [...document.querySelectorAll("#hune-spaces .hune-spaces-dot")].map(R),
     toggle: R(document.getElementById("sidebar-button")),
+    colours: Object.fromEntries([...document.querySelectorAll("#hune-space-card .hsc-colors .hsc-color[data-key]")].map((b) => [b.dataset.key, R(b)])),
   };`;
 
 type Rects = {
@@ -316,6 +317,7 @@ type Rects = {
   newTab: Hot | null;
   dots: Array<Hot | null>;
   toggle: Hot | null;
+  colours: Record<string, Hot | null>;
 };
 
 const COLOURS: Array<[string, string]> = [
@@ -449,20 +451,41 @@ export async function checkDocsMatrix(
           `Services.prefs.setBoolPref("hune.compact.enabled", false); return true;`,
         );
         await sleep(1200);
-        // Colours
-        const id = await chrome<string>(
+        // Colours: the real space card ("Edit space"), each colour picked
+        await chrome(
           m,
-          `return window.workspacesFuncs.getSelectedWorkspaceID();`,
+          `return (async () => {
+             const wait = (t) => new Promise((r) => setTimeout(r, t));
+             window.dispatchEvent(new CustomEvent("hune-space-theme-open"));
+             await wait(700);
+             let c = document.querySelector("#hune-space-card:not(.closing) .hsc-card");
+             if (!c) {
+               const menu = document.getElementById("hune-spaces-menu");
+               const shown = new Promise((ok) => menu.addEventListener("popupshown", ok, { once: true }));
+               document.querySelector("#hune-spaces .hune-spaces-name")?.click();
+               await Promise.race([shown, wait(3000)]);
+               document.getElementById("hune-spaces-edit")?.doCommand();
+               menu.hidePopup();
+               await wait(700);
+             }
+             return true;
+           })();`,
         );
+        await sleep(800);
         for (const [c] of COLOURS) {
           await chrome(
             m,
-            `Services.prefs.setStringPref("hune.spaces.looks", JSON.stringify({ [arguments[0]]: { icon: "gust", color: arguments[1], purpose: "other" } })); return true;`,
-            [id, c],
+            `document.querySelector('#hune-space-card .hsc-colors .hsc-color[data-key="' + arguments[0] + '"]').click(); return true;`,
+            [c],
           );
-          await sleep(1800);
-          await snap(`colour-${c}`);
+          await sleep(1600);
+          await snap(`edit-${c}`);
         }
+        await chrome(
+          m,
+          `window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return true;`,
+        );
+        await sleep(600);
         await chrome(
           m,
           `Services.prefs.clearUserPref("hune.spaces.looks"); return true;`,
@@ -478,7 +501,7 @@ export async function checkDocsMatrix(
         ]];
         for (let i = 1; i < 3; i++) {
           await chrome(m, dots(i));
-          await sleep(2500);
+          await sleep(4500);
           await setup(sets[i]);
         }
         for (let i = 0; i < 3; i++) {
