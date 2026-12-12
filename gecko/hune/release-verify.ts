@@ -4,12 +4,17 @@
 // it: downloads the manifest from the update server, checks its signature
 // with the release public key, its version and rollout, then every file it
 // lists (size and SHA-256), the per-file list and every files/<sha256>.gz
-// it names (present, compressed size), and SHA256SUMS. Run by the release
+// it names (present, compressed size), SHA256SUMS, and that the stable link
+// /Hune-setup.exe serves the release's installer (a link that lags is an
+// error). Run by the release
 // workflow after publishing (job verify), against https://dl.hunebrowser.app.
 //
 //   deno run -A hune/release-verify.ts --base https://dl.hunebrowser.app/
 //       --version 1.0.1 [--key <public key b64>] [--rollout 100]
 //       [--wait <seconds>]   look again until the manifest says --version
+//   deno run -A hune/release-verify.ts --base https://dl.hunebrowser.app/
+//       --stable-installer <the release's setup.exe>
+//       only checks that /Hune-setup.exe serves that file (release-latest.yml)
 //   deno run -A hune/release-verify.ts --serve-dir <folder> [--prefix p/] ...
 //       serves the folder on 127.0.0.1 first (a dry run's local bucket,
 //       hune/release-upload.ts --to-dir) and checks it the same way
@@ -209,7 +214,47 @@ export async function verifyRelease(o: VerifyOptions): Promise<string[]> {
   } catch (e) {
     problems.push(`SHA256SUMS: ${(e as Error).message}`);
   }
+
+  // 5. The stable download link serves this release's installer.
+  const setup = body.files.find((f: { name: string }) =>
+    f.name.endsWith("-windows-x86_64-setup.exe")
+  );
+  if (!setup) problems.push("the manifest lists no installer");
+  else {
+    try {
+      const data = await bytes("Hune-setup.exe");
+      const sha = await sha256(data);
+      if (sha !== setup.sha256) {
+        problems.push(
+          `Hune-setup.exe: ${sha}, not the installer of ${o.version} (${setup.sha256}): the stable link lags`,
+        );
+      } else log("[verify] Hune-setup.exe is the installer of this release");
+    } catch (e) {
+      problems.push(`Hune-setup.exe: ${(e as Error).message}`);
+    }
+  }
   return problems;
+}
+
+/** The problems of the stable link /Hune-setup.exe against an installer. */
+export async function verifyLatest(
+  base: string,
+  installer: Uint8Array,
+  get: typeof fetch = fetch,
+): Promise<string[]> {
+  const root = base.endsWith("/") ? base : `${base}/`;
+  const url = `${new URL("Hune-setup.exe", root).href}?verify=${Date.now()}`;
+  try {
+    const r = await get(url, { headers: { "Cache-Control": "no-cache" } });
+    if (!r.ok) return [`Hune-setup.exe: HTTP ${r.status}`];
+    const served = await sha256(new Uint8Array(await r.arrayBuffer()));
+    const want = await sha256(installer);
+    return served === want
+      ? []
+      : [`Hune-setup.exe serves ${served}, expected ${want}`];
+  } catch (e) {
+    return [`Hune-setup.exe: ${(e as Error).message}`];
+  }
 }
 
 /** A static server for a local bucket (dry run). Returns its base URL. */
@@ -248,6 +293,27 @@ export function serveDir(
 function flag(name: string): string | undefined {
   const i = Deno.args.indexOf(name);
   return i >= 0 ? Deno.args[i + 1] : undefined;
+}
+
+if (import.meta.main && flag("--stable-installer")) {
+  const base = flag("--base");
+  if (!base) {
+    console.error(
+      "usage: release-verify.ts --base <url> --stable-installer <file>",
+    );
+    Deno.exit(2);
+  }
+  const problems = await verifyLatest(
+    base,
+    Deno.readFileSync(flag("--stable-installer")!),
+  );
+  for (const p of problems) console.log(`::error::${p}`);
+  console.log(
+    problems.length
+      ? "[verify] the stable link lags"
+      : "[verify] Hune-setup.exe is the release's installer: ok",
+  );
+  Deno.exit(problems.length ? 1 : 0);
 }
 
 if (import.meta.main) {

@@ -14,10 +14,11 @@ import {
   awsArgs,
   canDelete,
   copyTo,
+  latestSteps,
   normalPrefix,
   plan,
 } from "./release-upload.ts";
-import { serveDir, verifyRelease } from "./release-verify.ts";
+import { serveDir, verifyLatest, verifyRelease } from "./release-verify.ts";
 import { describe, sign, stampSeq, writeFileSet } from "./release.ts";
 
 const VERSION = "1.0.1";
@@ -124,6 +125,34 @@ Deno.test("upload: order, prefix, cache headers; the manifest goes last", async 
       args.includes("s3://hune-dl/ci-selftest/7/updates/hune-release.json"),
     );
     assert(args.includes("application/json"));
+    // The stable links: the installer and the zip, no-cache, as attachments.
+    const stable = files.filter((s) =>
+      /\/Hune-(setup\.exe|portable\.zip)$/.test(s.key)
+    );
+    assertEquals(
+      stable.map((s) => s.key),
+      ["ci-selftest/7/Hune-setup.exe", "ci-selftest/7/Hune-portable.zip"],
+    );
+    assert(stable.every((s) => s.cacheControl === "no-cache, max-age=0"));
+    assert(stable[0].from.endsWith("-windows-x86_64-setup.exe"));
+    const sargs = awsArgs(
+      stable[0],
+      "hune-dl",
+      "https://x.r2.cloudflarestorage.com",
+    );
+    assert(sargs.includes("--content-disposition"));
+    assert(sargs.includes('attachment; filename="Hune-setup.exe"'));
+    // They come after the versioned installer, and phase latest is only them.
+    assert(
+      files.findIndex((s) => s.key === stable[0].key) >
+        files.findIndex((s) => s.key.endsWith(`${VERSION}/SHA256SUMS`)),
+    );
+    assertEquals(
+      plan("latest", { version: VERSION, assets: r.assets }).map((s) => s.key),
+      ["Hune-setup.exe", "Hune-portable.zip"],
+    );
+    assertThrows(() => plan("latest", { version: VERSION }), Error, "--assets");
+    assertThrows(() => latestSteps(r.tree), Error, "expected one");
     // No prefix: the real layout.
     assertEquals(
       plan("manifest", { ...o, prefix: "" }).at(-1)!.key,
@@ -202,6 +231,26 @@ Deno.test("verify: a release copied to a local bucket is served as signed; damag
     Deno.writeTextFileSync(zip, "PK changed");
     assert((await check()).some((p) => p.includes("portable.zip")));
     assertEquals(decodeBase64(r.key).byteLength, 32);
+    assertEquals(
+      await verifyLatest(
+        base,
+        Deno.readFileSync(
+          path.join(r.assets, `Hune-${VERSION}-windows-x86_64-setup.exe`),
+        ),
+      ),
+      [],
+    );
+
+    // The stable installer link lags (an older installer there) or is gone.
+    const setup = path.join(bucket, "ci-selftest", "7", "Hune-setup.exe");
+    Deno.writeTextFileSync(setup, "MZ an older setup");
+    assert((await check()).some((p) => p.includes("stable link lags")));
+    const mine = Deno.readFileSync(
+      path.join(r.assets, `Hune-${VERSION}-windows-x86_64-setup.exe`),
+    );
+    assert((await verifyLatest(base, mine)).length === 1);
+    Deno.removeSync(setup);
+    assert((await check()).some((p) => p.includes("Hune-setup.exe: ")));
   } finally {
     await server.close();
     Deno.removeSync(r.dir, { recursive: true });

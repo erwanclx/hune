@@ -7,10 +7,17 @@
 //   phase files      packs/<sha256>.dll, updates/files/<sha256>.gz, then
 //                    updates/<zip and per-file list>, then
 //                    releases/<version>/<installer, zip, list, SHA256SUMS>
+//                    and the stable download links Hune-setup.exe and
+//                    Hune-portable.zip (copies of the installer and the zip,
+//                    no-cache: https://dl.hunebrowser.app/Hune-setup.exe is
+//                    always the latest installer)
 //   phase manifest   updates/hune-release.json last (no-cache), and a copy
 //                    in releases/<version>/ (kept for the record)
+//   phase latest     only the stable links, from --assets (re-points them
+//                    after a rollback, or fills them for a release already
+//                    published); needs no --tree
 //
-//   deno run -A hune/release-upload.ts --phase files|manifest|all
+//   deno run -A hune/release-upload.ts --phase files|manifest|latest|all
 //       --tree _dist/hune-updates --version 1.0.1
 //       [--assets <folder: installer, zip, list, SHA256SUMS>] [--packs <folder>]
 //       [--prefix ci-selftest/<run>/] [--to-dir <folder> | --dry-run]
@@ -39,7 +46,11 @@ export interface Step {
   key: string;
   cacheControl: string;
   contentType?: string;
+  contentDisposition?: string;
 }
+
+export const STABLE_SETUP = "Hune-setup.exe";
+export const STABLE_ZIP = "Hune-portable.zip";
 
 /** Only a self-test's own folder is ever deleted, never the bucket's root. */
 export function canDelete(prefix: string): boolean {
@@ -63,11 +74,44 @@ function names(dir: string): string[] {
     : [];
 }
 
+/** The stable download links: copies of the latest installer and zip. */
+export function latestSteps(assets: string, prefix = ""): Step[] {
+  const p = normalPrefix(prefix);
+  const all = names(assets);
+  const pick = (suffix: string, what: string) => {
+    const found = all.filter((n) => n.endsWith(suffix));
+    if (found.length !== 1) {
+      throw new Error(
+        `${assets}: expected one *${suffix} (${what}), found ${found.length}`,
+      );
+    }
+    return found[0];
+  };
+  return [
+    {
+      kind: "cp",
+      from: path.join(assets, pick("-windows-x86_64-setup.exe", "installer")),
+      key: `${p}${STABLE_SETUP}`,
+      cacheControl: NO_CACHE,
+      contentType: "application/vnd.microsoft.portable-executable",
+      contentDisposition: `attachment; filename="${STABLE_SETUP}"`,
+    },
+    {
+      kind: "cp",
+      from: path.join(assets, pick("-windows-x86_64-portable.zip", "zip")),
+      key: `${p}${STABLE_ZIP}`,
+      cacheControl: NO_CACHE,
+      contentType: "application/zip",
+      contentDisposition: `attachment; filename="${STABLE_ZIP}"`,
+    },
+  ];
+}
+
 /** The steps of a phase, in upload order. */
 export function plan(
-  phase: "files" | "manifest",
+  phase: "files" | "manifest" | "latest",
   o: {
-    tree: string;
+    tree?: string;
     version: string;
     assets?: string;
     packs?: string;
@@ -77,6 +121,11 @@ export function plan(
   const p = normalPrefix(o.prefix ?? "");
   const rel = `${p}releases/${o.version}/`;
   const steps: Step[] = [];
+  if (phase === "latest") {
+    if (!o.assets) throw new Error("--assets is needed for the latest phase");
+    return latestSteps(o.assets, p);
+  }
+  if (!o.tree) throw new Error("--tree is needed");
   if (phase === "files") {
     if (o.packs && names(o.packs).length) {
       steps.push({
@@ -110,6 +159,7 @@ export function plan(
         ...(n === "SHA256SUMS" ? { contentType: "text/plain" } : {}),
       });
     }
+    if (o.assets) steps.push(...latestSteps(o.assets, p));
     return steps;
   }
   const manifest = path.join(o.tree, "hune-release.json");
@@ -142,6 +192,9 @@ export function awsArgs(s: Step, bucket: string, endpoint: string): string[] {
     "--cache-control",
     s.cacheControl,
     ...(s.contentType ? ["--content-type", s.contentType] : []),
+    ...(s.contentDisposition
+      ? ["--content-disposition", s.contentDisposition]
+      : []),
   ];
   return s.kind === "sync"
     ? [
@@ -221,10 +274,11 @@ if (import.meta.main) {
   const tree = flag("--tree");
   const version = flag("--version");
   if (
-    !phase || !["files", "manifest", "all"].includes(phase) || !tree || !version
+    !phase || !["files", "manifest", "latest", "all"].includes(phase) ||
+    (phase !== "latest" && !tree) || !version
   ) {
     console.error(
-      "usage: release-upload.ts --phase files|manifest|all --tree <dir> --version <x.y.z> [--assets <dir>] [--packs <dir>] [--prefix <p>] [--to-dir <dir> | --dry-run]",
+      "usage: release-upload.ts --phase files|manifest|latest|all [--tree <dir>] --version <x.y.z> [--assets <dir>] [--packs <dir>] [--prefix <p>] [--to-dir <dir> | --dry-run]",
     );
     Deno.exit(2);
   }
@@ -238,7 +292,7 @@ if (import.meta.main) {
   const toDir = flag("--to-dir");
   const phases = phase === "all"
     ? ["files", "manifest"] as const
-    : [phase as "files" | "manifest"];
+    : [phase as "files" | "manifest" | "latest"];
   for (const ph of phases) {
     for (const s of plan(ph, o)) {
       if (toDir) {
