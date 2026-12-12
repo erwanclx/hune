@@ -692,6 +692,31 @@ newer release, and a pull request `upstream: Floorp vX` is opened when
 Floorp published one (`docs/upstream.md`), once per Floorp release: a pull
 request from that branch, open or closed, is never opened again.
 
+### Stable download links
+
+`https://dl.hunebrowser.app/Hune-setup.exe` always downloads the latest
+installer (no version in the address), `/Hune-portable.zip` the latest
+portable zip, and the bare `https://dl.hunebrowser.app/` redirects (302)
+to the installer. The two files are copies of the release's installer and
+zip at the bucket's root, `Cache-Control: no-cache` and
+`Content-Disposition: attachment`; they are written by
+`hune/release-upload.ts` at the end of the `files` phase, so every release
+refreshes them, and the `verify` job fails if `/Hune-setup.exe` does not
+serve the SHA-256 the signed manifest lists (a link that lags is an error).
+
+- A release made before the links existed, or a rollback that must point
+  them at an older installer: `gh workflow run release-latest.yml --ref main
+  -f version=1.0.0` (environment `release`, approval; it downloads that
+  GitHub release's installer and zip, runs `release-upload.ts --phase
+  latest`, then checks what the domain serves).
+- The redirect of `/` is one Cloudflare Redirect Rule on the zone
+  `hunebrowser.app` (ruleset "Hune download redirects", phase
+  `http_request_dynamic_redirect`): if the host is `dl.hunebrowser.app` and
+  the path is exactly `/`, redirect to
+  `https://dl.hunebrowser.app/Hune-setup.exe`, status 302, query string not
+  kept. To recreate it in the dashboard: Rules > Redirect Rules > Create
+  rule, with that expression and target. The bucket has no Worker.
+
 ### Domain setup (once)
 
 `hunebrowser.app` at Cloudflare (registrar and DNS):

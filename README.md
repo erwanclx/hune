@@ -116,8 +116,10 @@ The full list is in [`gecko/FEATURES.md`](gecko/FEATURES.md).
 
 ## Install
 
-Download the installer from the
-[latest release](https://github.com/hune-browser/hune/releases/latest) and run it (SmartScreen will warn: *More info*, then *Run anyway*). It
+Download the installer from
+[dl.hunebrowser.app](https://dl.hunebrowser.app/Hune-setup.exe) (always the
+latest; the [releases page](https://github.com/hune-browser/hune/releases/latest)
+has the same files) and run it (SmartScreen will warn: *More info*, then *Run anyway*). It
 installs for the current user and needs no administrator rights. A portable
 zip is published next to it.
 

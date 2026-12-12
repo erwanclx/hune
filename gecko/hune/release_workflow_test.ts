@@ -15,7 +15,12 @@
 import { assert, assertEquals, assertNotEquals } from "@std/assert";
 
 const DIR = new URL("../../.github/workflows/", import.meta.url);
-const WORKFLOWS = ["release.yml", "release-rollout.yml", "upstream-watch.yml"];
+const WORKFLOWS = [
+  "release.yml",
+  "release-rollout.yml",
+  "release-latest.yml",
+  "upstream-watch.yml",
+];
 const SECRETS = [
   "HUNE_RELEASE_KEY",
   "R2_ACCOUNT_ID",
@@ -344,4 +349,25 @@ Deno.test("release: patch needs no approval; minor, major, security and the firs
       `${version} after ${previous}, security ${security}`,
     );
   }
+});
+
+Deno.test("latest: stable links are rewritten from main or release/* only, approved, read-only token", () => {
+  const text = read("release-latest.yml");
+  assertEquals(concurrencyGroup(text), "release-latest");
+  assert(/^permissions: {}$/m.test(text));
+  const job = jobs(text).get("latest") ?? "";
+  assert(/^ {4}environment: release$/m.test(job));
+  assert(job.includes("github.ref == 'refs/heads/main'"));
+  assert(job.includes("startsWith(github.ref, 'refs/heads/release/')"));
+  assert(/^ {6}contents: read$/m.test(job));
+  assert(!job.includes("contents: write"));
+  assert(job.includes("release-upload.ts --phase latest"));
+  assert(job.includes("release-verify.ts --base https://dl.hunebrowser.app/"));
+  // Every action is pinned by commit.
+  for (const m of text.matchAll(/uses: (S+)/g)) {
+    assert(/@[0-9a-f]{40}$/.test(m[1]), m[1]);
+  }
+  // The stable links are written with the files, before the manifest.
+  const release = read("release.yml");
+  assert(release.includes("release-upload.ts --phase files"));
 });
