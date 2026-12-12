@@ -285,6 +285,9 @@
 //   docs-media  only with --only docs-media: the real browser, day and night,
 //               saved as stills and frames for the README and the site
 //               (hune/qa-media.ts); it never fails a run.
+//   docs-video  only with --only docs-video (Windows CI): the real window
+//               recorded with ffmpeg gdigrab, one clip per feature
+//               (hune/qa-video.ts); it never fails a run.
 //   zoom-pan    holding the left button pans a page enlarged by Hune's
 //               zoom by the drag's distance; a click stays a click
 //               (hune/qa-rc13pages.ts).
@@ -521,6 +524,7 @@ import {
   checkRc18ZoomFree,
 } from "./qa-rc18.ts";
 import { checkDocsMatrix, checkDocsMedia } from "./qa-media.ts";
+import { checkDocsVideo } from "./qa-video.ts";
 import {
   checkRc19FolderFold,
   checkRc19PrivateIcon,
@@ -708,7 +712,7 @@ async function main(): Promise<void> {
     arg("--only", ""),
     arg("--preset", ""),
     ALL_CHECKS,
-    ["packs", "packs-download", "docs-media", "docs-matrix"],
+    ["packs", "packs-download", "docs-media", "docs-matrix", "docs-video"],
   );
   const shard = arg("--shard", "");
   if (shard) {
@@ -917,6 +921,7 @@ async function main(): Promise<void> {
   await go("update-popup", (d, f) => checkUpdatePopup(bin, d, f));
   await go("docs-media", (d, f) => checkDocsMedia(bin, d, f));
   await go("docs-matrix", (d, f) => checkDocsMatrix(bin, d, f));
+  await go("docs-video", (d, f) => checkDocsVideo(bin, d, f));
   await go(
     "prelaunch",
     (d, f) => checkPrelaunch(bin, Number(arg("--prelaunch-rounds", "4")), d, f),
