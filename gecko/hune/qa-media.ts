@@ -385,7 +385,7 @@ export async function checkDocsMatrix(
            const keep = gBrowser.selectedTab;
            const made = arguments[0].map((p) => gBrowser.addTrustedTab(arguments[1] + p));
            gBrowser.selectedTab = made[0];
-           gBrowser.removeTabs(gBrowser.tabs.filter((t) => !made.includes(t) && !t.pinned));
+           const ws = window.workspacesFuncs.getSelectedWorkspaceID(); gBrowser.removeTabs(gBrowser.tabs.filter((t) => !made.includes(t) && !t.pinned && t.getAttribute("floorpWorkspaceId") === ws));
            await wait(2500);
            return gBrowser.tabs.length;
          })();`;
@@ -499,7 +499,7 @@ export async function checkDocsMatrix(
           "/reading-list",
           "/recipes",
         ]];
-        for (let i = 1; i < 3; i++) {
+        for (let i = 0; i < 3; i++) {
           await chrome(m, dots(i));
           await sleep(4500);
           await setup(sets[i]);
