@@ -142,3 +142,11 @@ min), not by the QA.
 - **Dependabot** is configured (`.github/dependabot.yml`, actions only, one
   grouped pull request a week); **CODEOWNERS** asks Thomas's review on
   everything.
+
+## Website previews (Cloudflare)
+
+Cloudflare builds the website from `site/` for the production branch `site`
+only. Builds for other branches ("Builds for Preview branches") are off: they
+failed on every browser change and showed up as a red check that blocks the
+release guard. To preview a site change, push it to `site`, or turn the
+setting back on with "Include paths" set to `site/**`.
