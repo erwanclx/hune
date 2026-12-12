@@ -5,6 +5,15 @@ State of the `gecko` branch for whoever picks it up next. Plan:
 milestone: `PROGRESS.md`. Windows checks for Thomas: `TESTER.md`.
 
 
+## Where it stands (2026-12-13, v1.0.0 published)
+
+- **Hune 1.0.0 is out** (unsigned, SmartScreen warns): GitHub release `v1.0.0`, files and the signed update manifest at `dl.hunebrowser.app` (the verify job read them back). `main` is the default branch (`gecko` merged by PR #119; delete `gecko` after a few days on real installs). The first tag run stopped at "Sign the manifest" (the release job did not download the notes artifact): the tag was deleted by Thomas (ruleset off for a minute) and cut again on the fixed commit.
+- **How to ship**: `deno task release <patch|minor|x.y.z> --yes` (add `--rollout 100` for a minor or major, the default is 10). Patch releases need no approval once the environment `release` has no required reviewer (done); minor, major and security releases wait on `release-approval`. Details: `docs/releases.md`, "Who approves what".
+- **Auto-update**: the card and the delta download are in (`docs/auto-update.md`, check at every launch), proven by CI on a scratch copy. A real 1.0.0 to 1.0.1 update on an install has not been seen yet: do it by hand with 1.0.1.
+- **Cloudflare**: builds of non-production branches of the site are off (a red "Workers Builds" check blocked the release guard).
+- **Incident**: `.private/NOTES.md` was in clear text on `gecko` from commit 155785a6 (a local `filter.git-crypt.clean=cat`); history rewritten on 2026-12-12 with Thomas's go, the old commits live on only by SHA and in the merged PRs' refs until GitHub purges them. Never commit protected paths from a worktree with the `cat` filters.
+- **Open**: SignPath application (Thomas: MFA, contributors; text in `docs/signpath-application.md`), Firefox 162 as 1.0.1, Arc import on the Chromium importer (profile path and the spaces file `StorableSidebar.json` not checked), stable download link `dl.hunebrowser.app/Hune-setup.exe` (branch `dl-latest`), README GIFs and the performance table on the current Firefox (branches `readme-v1c`, `bench-v1`), flaky "Session smoke test" step of the Windows portable workflow on `main`, translations of the update card (10 of 12 languages are machine drafts).
+
 ## Where it stands (2026-12-12, v1 stable on RC19, cut prepared on `release-prep`)
 
 - **Thomas declared the v1 stable on RC19** (gecko d62fbcb9, CI run 48982060078 holds the installer until 2026-12-26). Decision: an unsigned `v1.0.0` for friends now, a signed `1.0.1` later (SignPath; the application waited for `dl.hunebrowser.app`, which now exists).
