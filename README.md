@@ -56,6 +56,19 @@ chooses a search engine, offers uBlock Origin and sets up the first spaces.
 Each space has a name, an icon, a colour (or a gradient) and a glow. The
 sidebar and the page frame take its colour.
 
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/spaces.gif" alt="Switching from the Personal space to the Work space: the sidebar and the page frame change colour"><br><sub>Spaces: each has its own colour, tabs and cookies.</sub></td>
+    <td width="50%"><img src="docs/media/folders.gif" alt="A folder of two tabs folding and unfolding in the sidebar"><br><sub>Folders: fold a group, and its tabs sleep.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/compact.gif" alt="Compact mode: the sidebar and top bar hide, the page takes the window"><br><sub>Compact mode: the page takes the whole window.</sub></td>
+    <td width="50%"><img src="docs/media/icons.gif" alt="The sidebar folding to icons only and back"><br><sub>Icons only: the tab list folds to a narrow column.</sub></td>
+  </tr>
+</table>
+
+<sub>These clips are frames of the real browser, recorded by the project's Windows test run (<code>gecko/hune/qa-media.ts</code>). The pages in them are test pages written for the run.</sub>
+
 ## Features
 
 The full list is in [`gecko/FEATURES.md`](gecko/FEATURES.md).
