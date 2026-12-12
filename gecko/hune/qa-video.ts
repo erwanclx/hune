@@ -47,6 +47,57 @@ async function ffmpegExe(): Promise<string> {
 
 type Step = [number, string];
 
+/** A certificate for notes.test, trusted through the Windows root store (the CI runner only). */
+async function localTls(): Promise<{ cert: string; key: string } | null> {
+  try {
+    const dir = Deno.makeTempDirSync({ prefix: "hune-tls-" });
+    const certFile = path.join(dir, "cert.pem");
+    const keyFile = path.join(dir, "key.pem");
+    const find = await new Deno.Command("where", {
+      args: ["openssl"],
+      stdout: "piped",
+      stderr: "null",
+    }).output();
+    const openssl = find.success
+      ? new TextDecoder().decode(find.stdout).split("\n")[0].trim()
+      : "C:\\Program Files\\Git\\usr\\bin\\openssl.exe";
+    const made = await new Deno.Command(openssl, {
+      args: [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        keyFile,
+        "-out",
+        certFile,
+        "-days",
+        "2",
+        "-subj",
+        "/CN=notes.test",
+        "-addext",
+        "subjectAltName=DNS:notes.test",
+      ],
+      stdout: "null",
+      stderr: "null",
+    }).output();
+    if (!made.success) return null;
+    const added = await new Deno.Command("certutil", {
+      args: ["-addstore", "-f", "Root", certFile],
+      stdout: "null",
+      stderr: "null",
+    }).output();
+    if (!added.success) return null;
+    return {
+      cert: Deno.readTextFileSync(certFile),
+      key: Deno.readTextFileSync(keyFile),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function checkDocsVideo(
   bin: string,
   d: Record<string, unknown>,
@@ -55,14 +106,20 @@ export async function checkDocsVideo(
   const ffmpeg = await ffmpegExe();
   let server: Deno.HttpServer;
   let base = "http://notes.test:8080";
+  const tls = await localTls();
+  d.tls = !!tls;
+  const listen = (port: number) => {
+    const opts = { hostname: "127.0.0.1", port, onListen() {} };
+    return tls
+      ? Deno.serve({ ...opts, cert: tls.cert, key: tls.key }, handler())
+      : Deno.serve(opts, handler());
+  };
   try {
-    server = Deno.serve(
-      { hostname: "127.0.0.1", port: 8080, onListen() {} },
-      handler(),
-    );
+    server = listen(tls ? 443 : 8080);
+    base = tls ? "https://notes.test" : "http://notes.test:8080";
   } catch {
-    server = serve();
-    base = `http://notes.test:${(server.addr as Deno.NetAddr).port}`;
+    server = listen(tls ? 8443 : 8081);
+    base = (tls ? "https" : "http") + "://notes.test:" + (tls ? 8443 : 8081);
   }
   Deno.mkdirSync(DIR, { recursive: true });
   const s = await start(bin, {
@@ -72,8 +129,7 @@ export async function checkDocsVideo(
       "hune.theme.mode": "day",
       "intl.locale.requested": "en-US",
       "network.dns.localDomains": "notes.test",
-      "dom.security.https_only_mode": false,
-      "security.insecure_connection_text.enabled": false,
+      "security.enterprise_roots.enabled": true,
     },
   });
   const { m } = s;
@@ -184,9 +240,9 @@ export async function checkDocsVideo(
         );
         await sleep(1200);
         await g(
-          `gBrowser.selectedTab = gBrowser.addTrustedTab(${
+          `const u = ${
             JSON.stringify(base + "/field-notes")
-          }); return true;`,
+          }; const t = gBrowser.tabs.find((x) => x.linkedBrowser.currentURI.spec === u); gBrowser.selectedTab = t ?? gBrowser.addTrustedTab(u); return true;`,
         );
         await sleep(2500);
       }
