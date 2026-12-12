@@ -1,0 +1,176 @@
+# Hune against the current Zen, Firefox, Chrome and Edge, on a GitHub Windows
+# runner, with gecko/hune/bench-browsers.ts (method: gecko/docs/bench-browsers.md).
+#
+# Installs on the runner: the latest stable Firefox (version read from
+# product-details.mozilla.org, official installer from download.mozilla.org),
+# the latest Zen release, Chrome and Edge as present on the image (Chrome
+# installed if absent), and Hune from a GitHub release (portable zip). Then
+# runs the bench, warm profiles, five rounds, every browser one after another
+# in the same job, and uploads the results with a table in the job summary.
+#
+# These figures are a GitHub runner's, not a desktop PC's: never mix them
+# with figures measured elsewhere.
+
+name: "Hune: browser bench"
+
+on:
+  workflow_dispatch:
+    inputs:
+      hune_tag:
+        description: "Hune release to measure"
+        type: string
+        default: "v1.0.0"
+      rounds:
+        description: "Rounds per browser"
+        type: string
+        default: "5"
+  # A workflow that is not on the default branch cannot be dispatched: this
+  # lets a bench-* branch run it once by pushing a change to it.
+  push:
+    branches: ["bench-*"]
+    paths:
+      - .github/workflows/hune-bench.yml
+      - gecko/hune/bench-browsers*.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hune-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        # warm: the browser already ran once on its profile (normal use);
+        # first: a brand new profile (what a new user sees). One runner each.
+        start: [warm, first]
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: gecko
+    env:
+      HUNE_TAG: ${{ inputs.hune_tag || 'v1.0.0' }}
+      ROUNDS: ${{ inputs.rounds || '5' }}
+      START: ${{ matrix.start }}
+      BENCH: C:\bench
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Keep line endings as committed
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: gecko
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+          cache: true
+          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      - name: Install dependencies
+        run: deno install
+
+      - name: Get Hune
+        run: |
+          New-Item -ItemType Directory -Force "$env:BENCH\dl\hune", "$env:BENCH\hune" | Out-Null
+          gh release download $env:HUNE_TAG -R ${{ github.repository }} -p '*portable.zip' -D "$env:BENCH\dl\hune"
+          $zip = Get-ChildItem "$env:BENCH\dl\hune\*portable.zip" | Select-Object -First 1
+          Expand-Archive $zip.FullName "$env:BENCH\hune"
+          $exe = Get-ChildItem "$env:BENCH\hune" -Recurse -Filter hune.exe | Select-Object -First 1
+          if (-not $exe) { throw "hune.exe not in $($zip.Name)" }
+          "HUNE_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          "HUNE_ZIP=$($zip.Name)" >> $env:GITHUB_ENV
+
+      - name: Get the latest Firefox
+        run: |
+          $v = (Invoke-RestMethod https://product-details.mozilla.org/1.0/firefox_versions.json).LATEST_FIREFOX_VERSION
+          New-Item -ItemType Directory -Force "$env:BENCH\dl" | Out-Null
+          $setup = "$env:BENCH\dl\firefox-setup.exe"
+          Invoke-WebRequest "https://download.mozilla.org/?product=firefox-$v-SSL&os=win64&lang=en-US" -OutFile $setup
+          $sig = Get-AuthenticodeSignature $setup
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Mozilla') { throw "Firefox installer signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+          $p = Start-Process $setup -ArgumentList '/S', "/InstallDirectoryPath=$env:BENCH\firefox" -Wait -PassThru
+          if ($p.ExitCode) { throw "Firefox installer exit $($p.ExitCode)" }
+          if (-not (Test-Path "$env:BENCH\firefox\firefox.exe")) { throw "firefox.exe not installed" }
+          "FIREFOX_EXE=$env:BENCH\firefox\firefox.exe" >> $env:GITHUB_ENV
+          "FIREFOX_VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Get the latest Zen
+        run: |
+          $tag = gh release view -R zen-browser/desktop --json tagName -q .tagName
+          gh release download $tag -R zen-browser/desktop -p 'zen.installer.exe' -D "$env:BENCH\dl"
+          $p = Start-Process "$env:BENCH\dl\zen.installer.exe" -ArgumentList '/S', "/InstallDirectoryPath=$env:BENCH\zen" -Wait -PassThru
+          if ($p.ExitCode) { throw "Zen installer exit $($p.ExitCode)" }
+          $exe = @("$env:BENCH\zen\zen.exe", "$env:ProgramFiles\Zen Browser\zen.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw "zen.exe not installed" }
+          $ini = Get-Content (Join-Path (Split-Path $exe) application.ini) -ErrorAction SilentlyContinue
+          $iv = ($ini | Select-String '^Version=(.+)$').Matches.Groups[1].Value
+          "ZEN_EXE=$exe" >> $env:GITHUB_ENV
+          "ZEN_VERSION=$tag (application.ini $iv)" >> $env:GITHUB_ENV
+
+      - name: Chrome and Edge
+        run: |
+          $chrome = "${env:ProgramFiles}\Google\Chrome\Application\chrome.exe"
+          if (-not (Test-Path $chrome)) {
+            Invoke-WebRequest https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi -OutFile "$env:BENCH\dl\chrome.msi"
+            $p = Start-Process msiexec -ArgumentList '/i', "$env:BENCH\dl\chrome.msi", '/qn', '/norestart' -Wait -PassThru
+            if ($p.ExitCode) { throw "Chrome MSI exit $($p.ExitCode)" }
+          }
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          if (-not (Test-Path $edge)) { $edge = "${env:ProgramFiles}\Microsoft\Edge\Application\msedge.exe" }
+          foreach ($e in $chrome, $edge) { if (-not (Test-Path $e)) { throw "missing $e" } }
+          "CHROME_EXE=$chrome" >> $env:GITHUB_ENV
+          "EDGE_EXE=$edge" >> $env:GITHUB_ENV
+          # Background updaters would load the machine during the runs.
+          Get-Service gupdate, gupdatem, edgeupdate, edgeupdatem, MozillaMaintenance -ErrorAction SilentlyContinue | Stop-Service -Force -ErrorAction SilentlyContinue
+          Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match 'GoogleUpdate|MicrosoftEdgeUpdate|Firefox|Zen' } | Disable-ScheduledTask -ErrorAction SilentlyContinue | Out-Null
+
+      - name: Versions and plan
+        run: |
+          foreach ($e in $env:HUNE_EXE, $env:FIREFOX_EXE, $env:ZEN_EXE, $env:CHROME_EXE, $env:EDGE_EXE) {
+            "{0}  {1}" -f (Get-Item $e).VersionInfo.ProductVersion, $e
+          }
+          deno run -A hune/bench-browsers.ts --browsers "hune=$env:HUNE_EXE,zen=$env:ZEN_EXE,firefox=$env:FIREFOX_EXE,chrome=$env:CHROME_EXE,edge=$env:EDGE_EXE" --dry-run
+
+      - name: Bench
+        id: bench
+        run: |
+          $warm = @(if ($env:START -eq 'warm') { '--warm' })
+          deno run -A hune/bench-browsers.ts --browsers "hune=$env:HUNE_EXE,zen=$env:ZEN_EXE,firefox=$env:FIREFOX_EXE,chrome=$env:CHROME_EXE,edge=$env:EDGE_EXE" @warm --rounds $env:ROUNDS --out _dist/bench --yes
+          "code=$LASTEXITCODE" >> $env:GITHUB_OUTPUT
+          # A non-zero code is the profile guard or a failed round: the results
+          # say which, and are uploaded either way.
+          exit 0
+
+      - name: Summary
+        if: ${{ always() }}
+        run: |
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()
+          $cores = (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
+          $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+          @"
+          ## Browser bench ($env:START start), GitHub Actions Windows runner
+
+          $cpu, $cores logical cores, $ram GB, same job for every browser, $env:START start ($(if ($env:START -eq 'warm') { 'each profile run once for 90 s first' } else { 'brand new profiles' })), medians of $env:ROUNDS rounds. Bench exit code: ${{ steps.bench.outputs.code }}.
+
+          Hune: $env:HUNE_TAG ($env:HUNE_ZIP). Firefox: $env:FIREFOX_VERSION. Zen: $env:ZEN_VERSION.
+
+          "@ | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          New-Item -ItemType Directory -Force _dist/bench | Out-Null
+          if (Test-Path _dist/bench/results.md) { Get-Content _dist/bench/results.md | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+          @{ hune = $env:HUNE_TAG; firefox = $env:FIREFOX_VERSION; zen = $env:ZEN_VERSION; start = $env:START; runner = "$cpu, $cores logical cores, $ram GB" } | ConvertTo-Json | Out-File -Encoding utf8 _dist/bench/versions.json
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: hune-bench-${{ matrix.start }}
+          path: gecko/_dist/bench/
+          if-no-files-found: warn

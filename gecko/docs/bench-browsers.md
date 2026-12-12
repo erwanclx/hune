@@ -33,6 +33,13 @@ deno run -A hune/bench-browsers.ts --hune C:\path\to\Hune --resume _dist\bench-b
 Browsers are found in the standard folders, then in the registry (`App Paths`);
 one that is not found is skipped with a note.
 
+On CI, `.github/workflows/hune-bench.yml` (manual dispatch) runs the same
+script on a GitHub Windows runner: it installs the latest stable Firefox and
+Zen, uses the runner's Chrome and Edge, downloads a Hune release, and runs a
+warm and a first-start job (one runner each, so the two tables are not
+comparable with each other). Results are the `hune-bench-*` artifacts and the
+job summary. Runner figures are never mixed with figures from a desktop PC.
+
 ## Method
 
 Each round starts every browser once, in turn, and the order rotates from round
