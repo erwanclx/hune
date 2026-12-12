@@ -604,7 +604,8 @@ jobs:
         env:
           BUMP: ${{ needs.guard.outputs.bump }}
           VERSION: ${{ needs.guard.outputs.version }}
-        run: echo "### Hune $VERSION approved ($BUMP release): the release job can run." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### Hune $VERSION approved ($BUMP release): the release job can run." >> "$GITHUB_STEP_SUMMARY"
 
   # Runs after approve, or when approve was skipped because the release is a
   # patch with no security reason. A rejected, failed or cancelled approve
