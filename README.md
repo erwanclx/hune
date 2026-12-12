@@ -5,64 +5,97 @@
   </picture>
 </p>
 
-<p align="center"><em>Hune (/yn/), the top of the mast.</em></p>
+# Hune
+
+Hune (/yn/, the top of the mast) is an open-source desktop browser built on
+Gecko, the engine behind Firefox. It is a fork of [Floorp](https://floorp.app)
+with its own interface, pages and privacy defaults. The goal is a fast,
+light, private browser that is good enough to be your main one.
 
 <p align="center">
-  A browser as light as the wind.<br>
-  Open source, written in Rust, built on <a href="https://servo.org">Servo</a>.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="gecko/docs/shots/g19-newtab-night.png">
+    <img src="gecko/docs/shots/g19-newtab-day.png" alt="Hune's new tab page with vertical tabs, a search field and recent pages" width="860">
+  </picture>
 </p>
 
-<p align="center">
-  <img alt="Status: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-6E5BA8?style=flat-square">
-  <img alt="Built with Rust and Servo" src="https://img.shields.io/badge/built%20with-rust%20%2B%20servo-2B2118?style=flat-square">
-  <img alt="Platform: Windows first" src="https://img.shields.io/badge/platform-windows%20first-E0763A?style=flat-square">
-</p>
+<p align="center"><sub>The new tab page, day and night. The tabs and tasks shown are test data.</sub></p>
 
----
+## Status
 
-> [!NOTE]
-> **Nothing to run yet.** Hune is in its research and design phase. Phase 1, a
-> first window with Servo, an address bar and tabs, starts next.
+Pre-alpha. There is no public release yet and no signed build, so expect
+rough edges and do not rely on it for anything you cannot lose.
 
-## What Hune wants to be
+- Windows 10 and 11 (x86_64) is the main platform. Linux builds for
+  development. macOS is not set up.
+- The features below are written and were checked on a Linux package. The
+  Windows checks are in progress; known gaps are listed in
+  [`gecko/HANDOFF.md`](gecko/HANDOFF.md).
 
-- **Calm.** An interface that steps back: spaces, vertical tabs, a quiet
-  address bar.
-- **Light.** Only the active tab restores; tabs you leave fall asleep and give
-  their memory back. Ads and trackers are blocked natively.
-- **Two engines, one window.** Servo by default, with a per-site fallback to
-  WebView2 for the sites Servo cannot run yet, shown by a badge on the tab.
-- **At home.** Bookmarks, history and sign-ins come along from Firefox and
-  Chromium browsers in one go.
-- **Private.** Your data stays on your device.
+## Features
 
-## Under the hood
+The full list is in [`gecko/FEATURES.md`](gecko/FEATURES.md).
 
-| | |
-|---|---|
-| Engine | Servo, embedded through the `servo` crate |
-| Fallback | WebView2 (Windows), per site |
-| Interface | HTML/CSS, rendered by Servo (to be confirmed by the prototype) |
-| Ad blocking | `adblock-rust`, native |
-| Primary platform | Windows, then macOS and Linux |
+- Day and night themes (or follow the system), vertical tabs, an inset page
+  card and compact modes.
+- Spaces, pinned tabs, split view and Glance to peek at a link. Tab folders
+  are in progress.
+- A launcher (Ctrl+T), a command palette (Ctrl+K) and Ctrl+Tab with previews.
+  See [`gecko/docs/shortcuts.md`](gecko/docs/shortcuts.md).
+- Inactive tabs sleep and give their memory back. `hune://memory` shows what
+  each tab and extension costs. No performance figure is published until it
+  is measured.
+- Strict tracking protection, no telemetry, uBlock Origin offered on first
+  start. The few connections an idle profile makes are listed in
+  [`gecko/docs/connections.md`](gecko/docs/connections.md). Safe Browsing
+  (Google's malware and phishing lists) is off, so Hune does not warn about
+  dangerous sites the way Firefox does.
+- Import of bookmarks, history, passwords and open tabs from Firefox-family
+  browsers, and of bookmarks, history and passwords from Chromium browsers.
+- Firefox extensions run as they are. Mods (CSS for the interface or for
+  sites) are managed in Hune's settings.
+- 12 languages. Ten are machine drafts that need a native review.
 
-## Roadmap
+## Build
 
-1. **Prototype.** One window, Servo, an address bar, tabs.
-2. **Identity.** The interface designed end to end, the landing page, a first public build.
-3. **Daily use.** Firefox import, ad blocking, tab sleeping, keyboard shortcuts.
-4. **Two engines.** The WebView2 fallback, its routing list and engine badge.
-5. **Extensions.** Mods, then a subset of the WebExtensions API.
+Hune does not compile Gecko. It downloads a prebuilt runtime (pinned and
+checksummed), builds the interface with Deno, and applies Hune's branding,
+settings and theme.
 
-## Repository
+```powershell
+cd gecko
+deno install
+deno run -A hune/package.ts --target windows
+```
 
-- [`AGENTS.md`](AGENTS.md): product, architecture, design direction and working
-  rules. Read it first.
-- [`site/`](site): the landing page (Next.js). `npm install`, then `npm run dev`
-  and open <http://localhost:4317>.
-- [`docs/building.md`](docs/building.md): how to build Hune on Windows.
-- [`.da/`](.da/README.md): design direction: tokens, logo, brand sheet.
+Requirements, the installer, checks and CI are in
+[`docs/building.md`](docs/building.md).
+
+## Repository layout
+
+- [`gecko/`](gecko): Floorp's source tree. Hune's own code is in
+  [`gecko/hune/`](gecko/hune); the files changed in Floorp's tree are listed
+  in [`gecko/hune/TOUCHED.md`](gecko/hune/TOUCHED.md).
+- [`.da/`](.da/README.md): design tokens, logo and brand sheet.
+- [`design/`](design): interface mock-ups.
+- [`site/`](site): the landing page.
+- [`AGENTS.md`](AGENTS.md): product scope, architecture and working rules.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md)
+first, and open an issue before anything larger than a small fix. The project
+follows a [code of conduct](CODE_OF_CONDUCT.md). Report security problems
+privately, as described in [`SECURITY.md`](SECURITY.md).
 
 ## License
 
-To be decided before the first release.
+Hune is licensed under the [Mozilla Public License 2.0](LICENSE). The
+components in a build are listed in
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+
+## Credits
+
+Hune is built on [Floorp](https://floorp.app) and on the Mozilla Firefox
+runtime, with their licenses kept. It is not affiliated with or endorsed by
+Mozilla or Floorp.

@@ -1,0 +1,478 @@
+/* Hune browser chrome theme: the space theme panel and the look it gives
+ * each space (design/refonte/PLAN.md, T12; mock-up 07-space-theme.html).
+ *
+ * The hune-space-theme feature sets on the root:
+ *   hune-space-theme="on"    the current space has a theme; inline --g1,
+ *                            --g2, --angle, --sp-ink, --sp-on-ink, --glow,
+ *                            --frost-spread, --frost-opacity
+ *   hune-space-theme="none"  it has none: the same layers, in the frame's
+ *                            own colour, so a switch between the two fades
+ *   hune-space-follow        the controls take the space's colour
+ * Private windows get neither: they keep their night violet.
+ *
+ * Frost: Floorp's Firefox 161 runtime can show the Windows 11 backdrop
+ * behind the frame (widget.windows.mica, JOURNAL.md "T12 spike"); it is
+ * off until checked on a real Windows 11 desktop. Without it, blur widens
+ * the gradient's transition and transparency lets the plain frame through.
+ */
+
+@property --g1 { syntax: "<color>"; inherits: true; initial-value: #F5ECDF; }
+@property --g2 { syntax: "<color>"; inherits: true; initial-value: #F5ECDF; }
+@property --gm { syntax: "<color>"; inherits: true; initial-value: #F5ECDF; }
+@property --sp-ink { syntax: "<color>"; inherits: true; initial-value: #E0763A; }
+@property --glow { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --hune-glow { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --angle { syntax: "<angle>"; inherits: true; initial-value: 180deg; }
+@property --frost-spread { syntax: "<percentage>"; inherits: true; initial-value: 50%; }
+@property --frost-opacity { syntax: "<percentage>"; inherits: true; initial-value: 100%; }
+@property --tint-angle { syntax: "<angle>"; inherits: true; initial-value: 180deg; }
+
+/* ------------------------------------------------------------ the frame */
+
+:root[hune-theme][hune-space-theme="none"]:not([privatebrowsingmode]) {
+  --g1: var(--hune-frame);
+  --gm: var(--hune-frame);
+  --g2: var(--hune-frame);
+  --angle: 180deg;
+  --sp-ink: var(--hune-dusk);
+  --sp-on-ink: var(--hune-on-accent);
+  --glow: transparent;
+  --frost-spread: 50%;
+  --frost-opacity: 100%;
+}
+
+/* The space's colours, softened towards the panel (paler by day, deeper by
+   night): the window keeps the space's colour without shouting it
+   (Thomas, v0.9 test: "bien mais trop présent"). */
+:root[hune-theme][hune-space-theme]:not([privatebrowsingmode]) {
+  --g1-soft: color-mix(in oklab, var(--g1) 58%, var(--hune-panel));
+  --gm-soft: color-mix(in oklab, var(--gm) 58%, var(--hune-panel));
+  --g2-soft: color-mix(in oklab, var(--g2) 58%, var(--hune-panel));
+}
+
+:root[hune-theme][hune-space-theme="on"]:not([privatebrowsingmode]) {
+  /* What other parts read as "the frame" (badges, the compact strip). */
+  --hune-frame: color-mix(in oklab, var(--g1-soft) var(--frost-opacity), var(--frame));
+  /* The glow is the sidebar's own (sidebar.css), in the theme's ink: the
+     same size and place whatever the colour, and the one a reset gives
+     back (RC6, B13; QA glow-size). */
+  --hune-glow: color-mix(in oklab, var(--glow) 24%, transparent);
+}
+
+/* Switching space: one cross-fade of the look, in the user's duration. */
+:root[hune-theme][hune-space-theme]:not([privatebrowsingmode]) {
+  --hst-ease: var(--hune-anim) var(--hune-ease-soft);
+  transition: --hune-space var(--hst-ease), --g1 var(--hst-ease),
+    --gm var(--hst-ease), --g2 var(--hst-ease), --angle var(--hst-ease),
+    --sp-ink var(--hst-ease),
+    --glow var(--hst-ease), --hune-glow var(--hst-ease),
+    --frost-spread var(--hst-ease), --frost-opacity var(--hst-ease),
+    --tint-angle var(--hst-ease);
+}
+
+/* The global tint (hune.theme.tint): under every space's colour, so it is
+   the whole look of a space without a theme and shows through the
+   transparency of one with a theme. */
+:root[hune-theme][hune-space-theme]:not([privatebrowsingmode]) {
+  --tint: var(--frame);
+}
+
+:root[hune-theme][hune-tint][hune-space-theme="none"]:not([privatebrowsingmode]) {
+  --frost-opacity: 0%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[hune-theme][hune-space-theme] {
+    transition: none;
+  }
+}
+
+/* The colour or gradient, fixed to the window, on every part of the frame
+   that paints one (frame.css), so it runs on without a seam. */
+:root[hune-theme][hune-space-theme]:not([privatebrowsingmode]) {
+  --hst-layers:
+    linear-gradient(var(--angle),
+      color-mix(in oklab, var(--g1-soft) var(--frost-opacity), transparent) calc(50% - var(--frost-spread)),
+      color-mix(in oklab, var(--gm-soft) var(--frost-opacity), transparent) 50%,
+      color-mix(in oklab, var(--g2-soft) var(--frost-opacity), transparent) calc(50% + var(--frost-spread))),
+    linear-gradient(var(--tint-angle), var(--tint), var(--frame));
+}
+
+/* Painted once, on the body: the parts above it are transparent (frame.css),
+   so the colour runs on from the top bar to the sidebar with no seam. */
+:root[hune-theme][hune-space-theme]:not([privatebrowsingmode]) body {
+  background-image: var(--hst-layers) !important;
+  background-attachment: fixed !important;
+}
+
+/* Without Windows 11's backdrop there is nothing behind the frame: it stays
+   plain, whatever the space's transparency (the panel hides it, CA-41). The
+   same with "Reduce transparency effects" (perf.css), which also turns
+   Mica off. */
+@media not (-moz-windows-mica) {
+  :root[hune-theme][hune-space-theme="on"]:not([privatebrowsingmode]) {
+    --frost-opacity: 100% !important;
+  }
+}
+
+:root[hune-theme][hune-reduce-transparency][hune-space-theme="on"]:not([privatebrowsingmode]) {
+  --frost-opacity: 100% !important;
+}
+
+/* Windows 11 backdrop: the frame lets the desktop through, the page card
+   stays opaque. */
+@media (-moz-windows-mica) {
+  :root[hune-theme][hune-space-theme="on"]:not([privatebrowsingmode], [hune-reduce-transparency]) {
+    --frame: transparent;
+    background-color: transparent !important;
+  }
+
+  :root[hune-theme][hune-space-theme="on"]:not([privatebrowsingmode], [hune-reduce-transparency]) body {
+    background-color: transparent !important;
+  }
+}
+
+/* ------------------------------------------- controls follow the colour */
+
+:root[hune-theme][hune-space-theme="on"][hune-space-follow]:not([privatebrowsingmode]) {
+  --hune-tab-active: color-mix(in oklab, var(--sp-ink) 14%, var(--selected));
+  --hune-tab-active-ring: color-mix(in oklab, var(--sp-ink) 22%, transparent);
+  --button-primary-bgcolor: var(--sp-ink) !important;
+  --button-primary-color: var(--sp-on-ink) !important;
+  --color-accent-primary: var(--sp-ink) !important;
+  --toolbarbutton-icon-fill-attention: var(--sp-ink) !important;
+  accent-color: var(--sp-ink);
+}
+
+:root[hune-theme][hune-space-theme="on"][hune-space-follow]:not([privatebrowsingmode]) #hune-spaces [aria-current="true"] {
+  --dot: var(--sp-ink) !important;
+}
+
+:root[hune-theme][hune-space-theme="on"][hune-space-follow]:not([privatebrowsingmode]) #hune-spaces .hune-spaces-name svg {
+  stroke: var(--sp-ink) !important;
+}
+
+/* Popups follow the frame's colour in every case: a space's own colour (the
+   looks pref) and the global tint wash them like a space theme does. */
+:root[hune-theme][hune-space-tinted]:not([hune-space-theme="on"], [privatebrowsingmode]) {
+  --hune-popup: color-mix(in oklab, var(--hune-space) 14%, var(--hune-panel));
+  --hune-popup-line: color-mix(in oklab, var(--hune-space) 30%, var(--hune-border));
+}
+
+:root[hune-theme][hune-tint]:not([hune-space-theme="on"], [hune-space-tinted], [privatebrowsingmode]) {
+  --hune-popup: color-mix(in oklab, var(--hune-frame) 55%, var(--hune-panel));
+}
+
+/* The glow is a switch of its own (RC10, B1): off in a space's card, it is
+   off whether the space has a theme or only its background tint. */
+:root[hune-theme][hune-space-noglow]:not([privatebrowsingmode]) {
+  --hune-glow: transparent !important;
+}
+
+/* ------------------------------------------- space card: theme editor */
+
+/* RC10 (B1): a gradient's two or three colours, its angle (a dial and
+   eight directions) and a preview of the window, by day and by night
+   (hune-spaces/dialog.ts; the rest of the card is in sidebar.css). */
+#hune-space-card :is(.hsc-stops, .hsc-angle, .hsc-label)[hidden] {
+  display: none;
+}
+
+/* RC14 (P2): the gradient's colours are round dots on a colour wheel, the
+   add and remove buttons and the selected colour's hex beside it. The
+   wheel is the HSV disc at card.ts WHEEL_VALUE: hue around (red at the
+   top, clockwise), white to the centre, darkened by 1 - WHEEL_VALUE. */
+#hune-space-card .hsc-stops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3) var(--s-5);
+  margin-bottom: var(--s-3);
+}
+
+#hune-space-card .hsc-wheel {
+  position: relative;
+  flex: none;
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  /* RC17: darkened as the brightness slider says (1 - the colour's HSV
+     value; dialog.ts sets it, WHEEL_VALUE by default). */
+  background:
+    linear-gradient(rgb(0 0 0 / var(--hsc-dark, .12)), rgb(0 0 0 / var(--hsc-dark, .12))),
+    radial-gradient(closest-side, #FFFFFF, rgb(255 255 255 / 0)),
+    conic-gradient(#FF0000, #FFFF00, #00FF00, #00FFFF, #0000FF, #FF00FF, #FF0000);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hune-text) 10%, transparent);
+  touch-action: none;
+}
+
+#hune-space-card .hsc-stop {
+  position: absolute;
+  left: calc(50% + var(--x, 0) * 50%);
+  top: calc(50% + var(--y, 0) * 50%);
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 0 3px #FFFFFF, 0 2px 6px rgb(0 0 0 / .35);
+  transition: width var(--dur-fast) var(--hune-ease-soft), height var(--dur-fast) var(--hune-ease-soft), margin var(--dur-fast) var(--hune-ease-soft);
+}
+
+#hune-space-card .hsc-stop[aria-pressed="true"] {
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 4.5px rgb(0 0 0 / .3), 0 3px 8px rgb(0 0 0 / .35);
+}
+
+#hune-space-card .hsc-wheel-side {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+#hune-space-card .hsc-stop-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+#hune-space-card .hsc-wheel-side .hsc-hex-row {
+  margin-top: 0;
+}
+
+#hune-space-card .hsc-stop-tools[hidden] {
+  display: none;
+}
+
+/* RC17: the brightness of the colour edited, under its hex: a track from
+   black to the colour at full brightness, the thumb in the colour itself
+   ringed like the wheel's dots. */
+#hune-space-card .hsc-value-row {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+#hune-space-card .hsc-value-label {
+  color: var(--hune-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#hune-space-card .hsc-value {
+  --hsc-value-dir: to right;
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 220px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+#hune-space-card .hsc-value:dir(rtl) {
+  --hsc-value-dir: to left;
+}
+
+#hune-space-card .hsc-value::-moz-range-track {
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(var(--hsc-value-dir), #000000, var(--hsc-value-top, #FFFFFF));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hune-text) 12%, transparent);
+}
+
+#hune-space-card .hsc-value::-moz-range-progress {
+  background: transparent;
+}
+
+#hune-space-card .hsc-value::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 3px solid #FFFFFF;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 1px 4px rgb(0 0 0 / .35);
+}
+
+#hune-space-card .hsc-value:focus-visible {
+  outline: 2px solid var(--hsc-color);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+#hune-space-card :is(.hsc-stop, .hsc-stop-add, .hsc-stop-remove)[hidden] {
+  display: none;
+}
+
+#hune-space-card .hsc-stop-add {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px dashed var(--hune-border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--hune-text-2);
+}
+
+#hune-space-card .hsc-stop-add svg {
+  width: 16px;
+  height: 16px;
+}
+
+#hune-space-card .hsc-stop-remove {
+  height: 28px;
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--hune-text-2);
+  font-size: var(--t-sm);
+}
+
+#hune-space-card :is(.hsc-stop-add, .hsc-stop-remove, .hsc-quick > button):hover {
+  background: var(--hune-hover);
+}
+
+#hune-space-card .hsc-angle {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+#hune-space-card .hsc-dial {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--hune-border);
+  touch-action: none;
+}
+
+#hune-space-card .hsc-dial::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(50% - 3px);
+  top: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hsc-color);
+}
+
+#hune-space-card .hsc-dial::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(50% - 1px);
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--hsc-color);
+  transform-origin: 0 50%;
+  transform: rotate(calc(var(--hsc-angle, 135deg) - 90deg));
+}
+
+#hune-space-card .hsc-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+#hune-space-card .hsc-quick > button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--hune-text-2);
+}
+
+#hune-space-card .hsc-quick svg {
+  width: 14px;
+  height: 14px;
+}
+
+#hune-space-card .hsc-quick > button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--hsc-color) 18%, transparent);
+  color: var(--hune-text);
+}
+
+#hune-space-card .hsc-angle-value {
+  margin-inline-start: auto;
+  color: var(--hune-muted);
+  font: 500 var(--t-sm)/1 var(--font-mono);
+}
+
+#hune-space-card :is(.hsc-stop-add, .hsc-stop-remove, .hsc-dial, .hsc-quick > button):focus-visible {
+  outline: 2px solid var(--hsc-color);
+  outline-offset: 2px;
+}
+
+#hune-space-card .hsc-stop:focus-visible {
+  outline: 2px solid var(--hsc-color);
+  outline-offset: 4px;
+}
+
+/* The preview: the window in small, painted as the frame is above. */
+#hune-space-card .hsc-preview {
+  --pv-soft-g1: color-mix(in oklab, var(--pv-g1) var(--pv-soft, 58%), var(--hune-panel));
+  --pv-soft-gm: color-mix(in oklab, var(--pv-gm) var(--pv-soft, 58%), var(--hune-panel));
+  --pv-soft-g2: color-mix(in oklab, var(--pv-g2) var(--pv-soft, 58%), var(--hune-panel));
+  display: flex;
+  gap: 6px;
+  height: 76px;
+  margin-top: 18px;
+  padding: 6px;
+  border-radius: 16px;
+  background: linear-gradient(var(--pv-angle),
+    var(--pv-soft-g1) calc(50% - var(--pv-spread)),
+    var(--pv-soft-gm) 50%,
+    var(--pv-soft-g2) calc(50% + var(--pv-spread)));
+  box-shadow: inset 0 0 0 1px var(--hune-card-ring);
+  transition: background var(--dur-fast) var(--hune-ease-soft);
+}
+
+#hune-space-card .hsc-pv-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 30%;
+  padding: 4px;
+  border-radius: 10px;
+  background: radial-gradient(120% 60% at 0% 100%, color-mix(in oklab, var(--pv-glow) 30%, transparent), transparent 70%);
+}
+
+#hune-space-card .hsc-pv-side > i {
+  height: 9px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--hune-text) 10%, transparent);
+}
+
+#hune-space-card .hsc-pv-side > i:first-child {
+  background: color-mix(in oklab, var(--pv-ink) 30%, var(--hune-panel));
+}
+
+#hune-space-card .hsc-pv-page {
+  flex: 1;
+  border-radius: 10px;
+  background: var(--hune-bg, var(--page));
+  box-shadow: 0 0 0 1px var(--hune-card-ring);
+}

@@ -1,96 +1,143 @@
 # Third-party notices
 
-Hune is licensed under the Mozilla Public License 2.0. It ships with the
-third-party libraries below. Each keeps its own licence; the full licence
-texts and copyright notices are in the `licenses/` folder next to
-`hune.exe`, copied from the exact builds that ship (`cargo xtask build`).
+Hune is licensed under the Mozilla Public License 2.0 (see `LICENSE`).
+This file lists what the Hune package for Windows (the portable zip and the
+installer, which carry the same folder) contains that others wrote, and
+what Hune downloads instead of shipping. Each part keeps its own licence.
 
-## Libraries shipped as DLLs next to `hune.exe`
+The package ships this file and `LICENSE` at the top of its folder
+(`gecko/hune/apply.ts`, `LICENCE_FILES`). The full licence texts of the
+Gecko runtime's own components are in the browser: open **Settings, About**
+and choose Licences, or type `about:license`.
 
-Media libraries come from the official GStreamer 1.28 MSVC x86_64 binaries
-(<https://gstreamer.freedesktop.org/download/>), built by GStreamer's
-`cerbero` tool. They are loaded dynamically and are not modified by Hune.
+This file covers the Gecko build in `gecko/`. The earlier Servo build
+was removed from the repository; its code and notices (GStreamer, ANGLE,
+Servo's Rust crates) stay in the git history.
 
-| Component | Files | Licence | `licenses/` folder |
-|---|---|---|---|
-| ANGLE (via `mozangle`) | `libEGL.dll`, `libGLESv2.dll` | BSD-3-Clause | `angle` |
-| GStreamer core, gst-plugins-base, -good, -bad, gst-libav | `gstreamer-1.0-0.dll`, `gst*-1.0-0.dll`, the `gst*.dll` plugins | LGPL-2.0-or-later / LGPL-2.1-or-later | `gstreamer-1.0`, `gst-plugins-base-1.0`, `gst-plugins-bad-1.0` |
-| usrsctp (inside `gstsctp-1.0-0.dll`) | | BSD-3-Clause | `gst-plugins-bad-1.0` |
-| libvpx (inside `gstvpx.dll`) | | BSD-3-Clause, with Google's patent grant | `libvpx` |
-| GLib, GIO, GObject, GModule | `glib-2.0-0.dll`, `gio-2.0-0.dll`, `gobject-2.0-0.dll`, `gmodule-2.0-0.dll` | LGPL-2.1-or-later | `glib` |
-| proxy-libintl | `intl-8.dll` | LGPL-2.0-or-later | `proxy-libintl` |
-| libnice | `nice-10.dll` | LGPL-2.1-or-later or MPL-1.1 | `libnice` |
-| FFmpeg 7.1 (LGPL build, see below) | `avcodec-61.dll`, `avformat-61.dll`, `avfilter-10.dll`, `avutil-59.dll`, `swresample-5.dll`, `swscale-8.dll` | LGPL-2.1-or-later | `ffmpeg` |
-| OpenSSL 3 | `libcrypto-3-x64.dll`, `libssl-3-x64.dll` | Apache-2.0 | `openssl` |
-| Opus | `opus-0.dll` | BSD-3-Clause | `opus` |
-| Ogg, Vorbis, Theora | `ogg-0.dll`, `vorbis-0.dll`, `vorbisenc-2.dll`, `theoradec-1.dll`, `theoraenc-1.dll` | BSD-3-Clause | `libogg`, `libvorbis`, `libtheora` |
-| ORC | `orc-0.4-0.dll` | BSD-2-Clause | `orc` |
-| PCRE2 | `pcre2-8-0.dll` | BSD-3-Clause with the PCRE2 exception | `pcre2` |
-| libffi | `ffi-7.dll` | MIT | `libffi` |
-| Graphene | `graphene-1.0-0.dll` | MIT | `graphene` |
-| libjpeg-turbo | `jpeg8.dll` | IJG, BSD-3-Clause, Zlib | `libjpeg-turbo` |
-| libpng | `png16.dll` | libpng licence | `libpng` |
-| zlib | `z-1.dll` | Zlib | `zlib` |
-| bzip2 | `bz2.dll` | bzip2 licence (BSD-like) | `bzip2` |
+## The runtime
 
-`cargo xtask build` fails if it copies a DLL that this table and its own
-licence table do not cover.
+Hune packages a prebuilt browser runtime, without compiling it. It is
+pinned in `gecko/floorp-runtime.lock.json` (sha256 checked).
 
-### FFmpeg
-
-The FFmpeg libraries are an LGPL build: their configuration string, read
-from `avcodec-61.dll`, has `-Dnonfree=disabled` and `-Dversion3=disabled`,
-does not enable GPL code, and `avcodec_license()` reports "LGPL version 2.1
-or later". No GPL plugin (x264, x265, gst-plugins-ugly) is shipped.
-
-### LGPL libraries
-
-The LGPL libraries above are separate DLLs, loaded at run time, and are not
-modified. You may replace any of them with your own build of a compatible
-version: put it next to `hune.exe` in place of the shipped file.
-
-Source code:
-
-- GStreamer and its plugins: <https://gstreamer.freedesktop.org/src/>
-- The build recipes and exact source versions (cerbero, branch 1.28):
-  <https://gitlab.freedesktop.org/gstreamer/cerbero>
-- GLib: <https://download.gnome.org/sources/glib/>
-- libnice: <https://libnice.freedesktop.org/>
-- FFmpeg 7.1: <https://ffmpeg.org/releases/>
-- proxy-libintl: <https://github.com/frida/proxy-libintl>
-
-For at least three years after each release of Hune, the Hune project will
-also provide the complete corresponding source code of these LGPL libraries,
-as used in that release, on request: open an issue at
-<https://github.com/TomaTV/hune/issues>.
-
-### Patents
-
-The FFmpeg build decodes formats covered by patents in some countries,
-H.264 and AAC among them. This notice grants no patent licence.
-
-## Fonts embedded in `hune.exe`
-
-| Font | Licence | `licenses/` folder |
+| Component | Where | Licence |
 |---|---|---|
-| Red Hat Display (variable, from <https://github.com/google/fonts/tree/main/ofl/redhatdisplay>) | SIL Open Font License 1.1 | `red-hat-display` |
+| Gecko and the Firefox 161 browser code, with NSS, `xul.dll`, `mozglue.dll`, `nss3.dll` and the other Mozilla libraries | the install folder | MPL-2.0, and the licences of the parts listed in `about:license` |
+| The runtime's build, from the Floorp-Runtime project (<https://github.com/Floorp-Projects/Floorp-Runtime>) | the install folder | MPL-2.0 |
+| ANGLE: `libEGL.dll`, `libGLESv2.dll` | the install folder | BSD-3-Clause |
+| ONNX Runtime: `onnxruntime.dll`, `mozinference.dll` (on-device translation) | the install folder | ONNX Runtime and its dependencies: the licences listed in `about:license`; MPL-2.0 for Mozilla's part |
+| DirectX Shader Compiler: `dxcompiler.dll` | the install folder | the licences of DirectXShaderCompiler and its dependencies, listed in `about:license` (upstream: its `LICENSE.TXT` on GitHub, microsoft/DirectXShaderCompiler) |
+| `lgpllibs.dll`, `mozavcodec.dll`, `mozavutil.dll` (FFmpeg decoders built by Mozilla) | the install folder | LGPL-2.1 (FFmpeg and Libav code, listed in `about:license`); source at <https://ffmpeg.org/> and in Mozilla's tree |
+| Media codecs built by Mozilla: `gkcodecs.dll` (libvpx, dav1d, libaom, Opus, Vorbis, Ogg, Theora and others) | the install folder | each project's licence (BSD-style), listed in `about:license` |
+| NSS (network security services): `nss3.dll`, `freebl3.dll`, `softokn3.dll` | the install folder | MPL-2.0 |
+| ClearKey (test key system): `wmfclearkey.dll`, `gmp-clearkey/` | the install folder | MPL-2.0 |
+| Helpers of the runtime: `plugin-container.exe`, `private_browsing.exe` (renamed Hune's), `notification-helper.exe`, `nmhproxy.exe`, `AccessibleMarshal.dll`, `notificationserver.dll`, `msixcomserver.dll`, `InstallationDirLayout.dll`, `marshal.dll` | the install folder | MPL-2.0 |
+| Windows App SDK libraries: `Microsoft.*.dll`, `CoreMessagingXP.dll` | the install folder | Microsoft. Hune keeps them because Firefox 161 uses them for the Windows 11 title bar. The licence file that goes with these exact DLLs was not checked; see below |
+| pdf.js, with its CMaps and the Liberation Sans and Foxit standard fonts | `chrome/pdfjs/` | Apache-2.0 (pdf.js), BSD-3-Clause (CMaps), SIL OFL 1.1 (Liberation), Foxit's licence (`LICENSE_FOXIT` next to the fonts) |
+| Twemoji Mozilla (`fonts/TwemojiMozilla.ttf`) | the install folder | The emoji art is CC BY 4.0, copyright 2018 Twitter, Inc and other contributors (`about:license`, Twemoji License) |
+| Dictionaries and hyphenation tables (`dictionaries/`, `hyphenation/`) | the install folder | various open licences, each named in `about:license` (the en-US dictionary is built from Hunspell and SCOWL data) |
+| Mozilla's built-in add-ons and web compatibility fixes | `browser/` | MPL-2.0 |
 
-## Rust crates linked into `hune.exe`
+Firefox's JavaScript files in the package are stored without comments and
+indentation (`gecko/hune/minify.ts`), so their MPL-2.0 headers are not in
+those copies; the same code, with its notices, is Mozilla's published
+source (<https://github.com/mozilla-firefox/firefox>, release 161.0) and
+Floorp-Runtime's.
 
-`hune.exe` statically links Servo (MPL-2.0) and its Rust dependencies, under
-MPL-2.0 and permissive licences (MIT, Apache-2.0, BSD, ISC, Zlib,
-Unicode-3.0, and others). `cargo deny check licenses` (`deny.toml`) keeps
-that list to licences compatible with distributing Hune under MPL-2.0. The
-full list of these crates with their copyright notices is still to be
-generated (for example with `cargo about`) before the first public build.
+## The interface and the tree Hune builds on
 
-One of them is modified: Servo's `servo-net` 0.8.0 (MPL-2.0) is built from
-the copy in `vendor/servo-net/`, which adds one upstream fix (a larger
-HTTP/2 header limit, servo/servo#49981) and Hune's own change to how the
-cookie jar is saved. Its source, with the changes, is in Hune's repository;
-`vendor/README.md` describes them.
+Hune's interface is a fork of Floorp, an open-source browser by Ablaze
+(<https://github.com/Floorp-Projects/Floorp>, MPL-2.0, tag v12.21.4 in
+`gecko/hune/upstream.json`). `gecko/LICENSE` is Floorp's copy of the MPL.
+Hune's own files sit in `gecko/hune/` and next to Floorp's features as
+`hune-*`; `gecko/hune/TOUCHED.md` lists every Floorp file Hune changed.
 
-SQLite (public domain), bundled by `libsqlite3-sys` 0.36 through
-`rusqlite` 0.38 (MIT), is compiled into `hune.exe`: Servo uses it for web
-storage, and Hune's own `hune-storage` for the profile database, at the
-same version (Cargo allows one copy).
+Floorp's own README credits the projects its tree carries. They are listed
+here because that tree is in this repository and part of it is in the
+package. Which of these parts a given Hune build still loads was not
+checked file by file.
+
+| Project | Licence |
+|---|---|
+| Mozilla Firefox, by Mozilla and contributors (<https://www.mozilla.org/credits/>) | MPL-2.0 |
+| Noraneko, by NyanRus (<https://github.com/nyanrus/noraneko-runtime>) | MPL-2.0 |
+| Firefox UI Fix (Lepton), by black7375 (<https://github.com/black7375/Firefox-UI-Fix>) | MPL-2.0 |
+| Pulse Browser, by Fushra (<https://github.com/pulse-browser/browser>) | MPL-2.0 |
+| userChromeCSS Loader, by Griever | MIT |
+| Paxmod, by numirias (<https://github.com/numirias/paxmod>) | MIT |
+
+Floorp's settings hub (`about:hub`, `noraneko/pages-settings/`) also ships
+two font families as web fonts (131 `.woff2` subsets): Inter and Noto Sans
+JP, both under the SIL Open Font License 1.1. The hub also still carries
+Floorp's logo and its design previews (`Floorp_Logo_*.svg`,
+`Floorp_UI_*.svg`): Floorp's images, shown only on the hub's design and
+about views; to be replaced or removed (`gecko/QA-REPORT.md`).
+
+The built interface bundles JavaScript libraries, under MIT, ISC, Apache-2.0
+and CC0 terms: SolidJS, React and React DOM, React Router, React Hook Form,
+Radix UI components, i18next, Tiptap, dnd-kit, cmdk, Recharts, lucide
+icons, Simple Icons, qr-code-styling, Tailwind CSS and clsx, among others.
+Their exact versions are in `gecko/pnpm-lock.yaml`. A generated list of
+every bundled package with its licence text is still to be produced.
+
+Floorp's name and logo are Floorp's. Hune's name, icons and pictures are
+its own, and the interface shows no Floorp or Firefox name outside the
+credits; the only Floorp pictures left in the package are the hub's,
+named above.
+
+## Language packs
+
+The built-in languages are Mozilla's language packs of Firefox 161.0
+(`gecko/hune/langpacks.lock.json`, sha256 checked), unpacked into the
+package and not downloaded at run time. Licence: MPL-2.0. Hune's own
+words in each language are Hune's, under MPL-2.0; in ten of the twelve
+languages they are machine drafts waiting for a native review.
+
+## Fonts and pictures made for Hune
+
+| Item | Licence |
+|---|---|
+| Red Hat Display (variable), `gecko/hune/chrome/fonts/` | SIL Open Font License 1.1 (`OFL-RedHatDisplay.txt` next to the font) |
+| Instrument Serif Italic, same folder | SIL Open Font License 1.1 (`OFL-InstrumentSerif.txt`) |
+| JetBrains Mono 2.304, Regular and Medium web fonts (<https://github.com/JetBrains/JetBrainsMono>), same folder | SIL Open Font License 1.1, copyright 2020 The JetBrains Mono Project Authors (`OFL-JetBrainsMono.txt`) |
+| New tab desert pictures (`gecko/hune/chrome/pages/backgrounds/desert-*.webp`), welcome tour pictures (`gecko/hune/chrome/pages/backgrounds/welcome-day.jpg`, `welcome-night.jpg`), logo and icons | Original work for Hune, MPL-2.0. The pictures are re-encoded copies of `.da/hero-day.jpg`, `hero-night.jpg` and `hero-night-glow.jpg` (the welcome ones show the same images as `hero-day.jpg` and `hero-night.jpg`), which `.da/README.md` describes as generated, original dune images; the generation tool and prompt are not recorded in the repository |
+| Search engine marks (`gecko/hune/chrome/pages/engines/*.svg`, and the same drawings as the `IconURL` of the engines added in `gecko/hune/policies/policies.json`): Brave, Ecosia, Qwant, Startpage, DuckDuckGo, Google, Bing, Wikipedia, You.com | The glyph paths come from Simple Icons 16.38.0 (Bing: 3.0.1, the last release that had it), <https://github.com/simple-icons/simple-icons>, CC0 1.0 (the drawing is public domain). Google (`google.svg`): Google's four-colour "G" as Google publishes it for sign-in buttons in its Identity branding guidelines (<https://developers.google.com/identity/branding-guidelines>), redrawn at the same size as the others (RC6); a nominative use of Google's mark. You.com (`you.com`): the mark You.com publishes in its own repository youdotcom-oss/n8n-nodes-youdotcom (`nodes/YouDotCom/youdotcom.svg`, commit d0ee8df, MIT), <https://github.com/youdotcom-oss/n8n-nodes-youdotcom>, scaled onto the same tile (RC6); a nominative use of You.com's mark. The marks remain the trademarks of their owners; they are shown only to name the engine in the search pickers (nominative use, as every browser does), in the engine's brand colour on a white rounded tile (`hune/chrome/pages/engine-icons.js` chooses them by the engine's host or name). They are not part of Hune's own visual identity, which stays original work. Not affiliated with them |
+| Browser marks (`gecko/hune/chrome/pages/browsers/*.svg`): Chrome, Edge, Firefox, LibreWolf, Zen, Brave, Opera, Vivaldi, Safari, Arc, Chromium, Waterfox, 360 Secure Browser | The glyph paths come from Simple Icons 16.38.0 (Edge: 3.0.1, the last release that had it), <https://github.com/simple-icons/simple-icons>, CC0 1.0. The marks remain the trademarks of their owners; they are shown only to name the browser Hune can import from, in the browser's brand colour on a white rounded tile (`hune/chrome/pages/import.js` chooses them by the importer's browser key). Chromium (`chromium.svg`): the mark of Chromium's own project as redrawn in browser-logos by Paul Irish and contributors (<https://github.com/alrra/browser-logos>, MIT), also on Wikimedia Commons (`Chromium_Logo.svg`). Waterfox (`waterfox.svg`): the project's logo as published by theSVG through Iconify (<https://api.iconify.design/thesvg-color/waterfox.svg>), a nominative use of the Waterfox mark. 360 Secure Browser (`360.svg`): a generic browser window drawn for Hune, in a neutral colour, not the brand's mark: no free vector of its mark exists (Simple Icons, browser-logos, Wikimedia Commons have none), and the green ring drawn before looked like a fake logo (RC6, O7). On Windows the importer shows the program's own icon instead, read at run time from the installed `360se.exe` (nothing is copied into Hune), as for every browser it finds; the generic mark is only the fallback. Not affiliated with them |
+
+The package ships the fonts and their licence texts together, in the
+install folder's `hune/fonts/` (`chrome://hune-fonts/`).
+
+## Downloaded, not shipped
+
+| Item | When | Licence |
+|---|---|---|
+| uBlock Origin, by Raymond Hill (<https://github.com/gorhill/uBlock>) | offered at the end of the welcome tour ("Block ads", ticked by default) and in Settings > Privacy & security; when it is on, the browser's add-on manager installs it from addons.mozilla.org. No policy installs it | GPL-3.0-only. It is a separate add-on that the user's browser fetches; Hune does not redistribute it |
+| OpenH264, by Cisco (<https://www.openh264.org/>) | downloaded once from `ciscobinary.openh264.org` for H.264 in calls (`media.gmp-gmpopenh264.enabled`) | BSD-2-Clause, with Cisco's AVC/H.264 patent licence for Cisco's own binary. The runtime ships Cisco's notice, `OpenH264-license.txt` |
+| Widevine, by Google | never, unless the user turns DRM on; the Chromium update path is off | Google's licence, accepted by the user |
+| Weather on the new tab page (Open-Meteo) | only if the user turns it on | A web service, not a component |
+
+Every network request an empty profile makes is listed in
+`gecko/docs/connections.md`.
+
+## The installer
+
+The Windows installer is built with Inno Setup 6
+(<https://jrsoftware.org/isinfo.php>) from `gecko/hune/installer/hune.iss`.
+Inno Setup's licence permits distributing the setup programs it makes; the
+setup program carries Inno Setup's runtime and the notice it requires.
+Publisher: Flukx Studio.
+
+## Gaps
+
+These are known and not yet closed. Nothing here was invented to fill them.
+
+- The Windows App SDK `Microsoft.*.dll` files: the licence text that
+  travels with them has to be read from the runtime's own notices or from
+  Microsoft's redistribution terms and added here.
+- A generated list of every npm package bundled in the interface, with its
+  copyright notice.
+- Patents: the runtime decodes H.264 and AAC through the operating system
+  and the codecs above. This notice grants no patent licence.
+- Checked on 2026-12-04 against the file list of a Windows package
+  (`gecko/hune/sizes.ts`, every top-level file and folder, the fonts and
+  pictures of `noraneko/`); not a byte-for-byte audit of every file inside
+  `browser/` and `chrome/`, whose notices are `about:license`'s.

@@ -1,0 +1,1034 @@
+/* Hune browser chrome theme, everything else: command palette, Ctrl+Tab, launcher, split view, Glance, zoom on a spot, motion, default browser reminder, find bar.
+ * Part of hune.css (see its header), split by area in the redesign's T0
+ * (design/refonte/PLAN.md, "Files each task owns"). Moved as it was. */
+
+/* ------------------------------------------------------------ command palette */
+
+:root[hune-theme] #command-palette-overlay {
+  background: color-mix(in srgb, var(--hune-frame) 55%, transparent) !important;
+}
+
+:root[hune-theme] #command-palette-container {
+  border-radius: var(--hune-r-tile) !important;
+  border-color: var(--hune-border) !important;
+  box-shadow: 0 24px 60px -18px var(--hune-card-shadow) !important;
+  font-family: var(--hune-font) !important;
+}
+
+:root[hune-theme] .command-palette-search-wrapper {
+  border-bottom-color: var(--hune-border) !important;
+}
+
+:root[hune-theme] .command-palette-item {
+  border-radius: 10px !important;
+  border-left: none !important;
+  margin-inline: 6px !important;
+}
+
+:root[hune-theme] .command-palette-item[data-selected="true"] {
+  background: var(--hune-press) !important;
+  box-shadow: inset 3px 0 0 var(--hune-dusk) !important;
+}
+
+:root[hune-theme] .command-palette-category-header {
+  letter-spacing: .08em !important;
+  text-transform: uppercase !important;
+  color: var(--hune-muted) !important;
+}
+
+/* ------------------------------------------------------------ Ctrl+Tab */
+
+:root[hune-theme] #ctrlTab-panel {
+  appearance: none !important;
+  --panel-background: var(--hune-popup) !important;
+  --panel-border-color: var(--hune-popup-line) !important;
+  --panel-border-radius: var(--hune-r-panel) !important;
+  --focus-outline-color: var(--hune-dusk) !important;
+  color: var(--hune-text) !important;
+}
+
+:root[hune-theme] #ctrlTab-panel::part(content) {
+  background: var(--hune-popup) !important;
+  border-radius: var(--hune-r-panel) !important;
+  padding: 10px !important;
+}
+
+:root[hune-theme] .ctrlTab-preview {
+  border-radius: var(--hune-r-tile) !important;
+  font-family: var(--hune-font) !important;
+  color: var(--hune-text) !important;
+}
+
+/* RC14 (Thomas: an odd outline around the Ctrl+Tab tiles). The selected
+   tile is one fill, on its inner box only: the button around it filled too,
+   10 px off the inner box (below), drew a second edge. */
+:root[hune-theme] .ctrlTab-preview:focus-visible,
+:root[hune-theme] .ctrlTab-preview:focus,
+:root[hune-theme] .ctrlTab-preview[selected] {
+  outline: none !important;
+  background: transparent !important;
+}
+
+/* Firefox's dark halo around the words, made for its grey see-through
+   panel, outlined every label on Hune's solid one. */
+:root[hune-theme] :is(.ctrlTab-preview, #ctrlTab-showAll) {
+  text-shadow: none !important;
+}
+
+:root[hune-theme] .ctrlTab-canvas {
+  border-radius: var(--hune-r-control) !important;
+  overflow: hidden !important;
+  box-shadow: 0 0 0 1px var(--hune-card-ring) !important;
+}
+
+:root[hune-theme] .ctrlTab-label {
+  font-weight: 500 !important;
+}
+
+/* Firefox pulls the tile 10 px up into its panel's 20 px top padding; Hune's
+   panel pads 10 px all round, so the pulled tile met the panel's ring. */
+:root[hune-theme] .ctrlTab-preview-inner {
+  border-radius: var(--hune-r-tile) !important;
+  outline: none !important;
+  margin-top: 0 !important;
+}
+
+:root[hune-theme] .ctrlTab-preview:is(:focus, [selected]) > .ctrlTab-preview-inner {
+  background: var(--hune-menu-hover) !important;
+  color: var(--hune-text) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+:root[hune-theme] #ctrlTab-panel,
+:root[hune-theme] #ctrlTab-panel * {
+  --focus-outline-color: var(--hune-dusk) !important;
+  outline-color: var(--hune-dusk) !important;
+}
+
+/* Firefox draws the selected preview and "Show all" with a 2px blue
+ * border (#45a1ff, tabbrowser/ctrlTab.css). Issue #27 made it Hune's detail
+ * colour; RC14 (Thomas: "a weird outline") drops it: the selected tile is
+ * the menus' hover fill (menus.css), as a selected row of any Hune panel,
+ * with no line around it. The border stays, transparent, so nothing moves. */
+:root[hune-theme] .ctrlTab-preview:focus > .ctrlTab-preview-inner,
+:root[hune-theme] .ctrlTab-preview[selected] > .ctrlTab-preview-inner,
+:root[hune-theme] #ctrlTab-showAll:focus {
+  border-color: transparent !important;
+}
+
+:root[hune-theme] #ctrlTab-showAll:focus {
+  background-color: var(--hune-menu-hover) !important;
+}
+
+:root[hune-theme] #ctrlTab-showAll {
+  background-color: var(--hune-hover) !important;
+  color: var(--hune-text) !important;
+}
+
+/* The preview is a native button: drop its system focus ring. */
+:root[hune-theme] .ctrlTab-preview,
+:root[hune-theme] .ctrlTab-preview > * {
+  appearance: none !important;
+  -moz-default-appearance: none !important;
+}
+
+/* ------------------------------------------------------------ launcher */
+
+/* The search engine button at the start of the address field: the field
+   searches with the engine chosen in the onboarding or in Settings, so the
+   button is noise. Keywords (@ddg, @wiki…) still switch engines. */
+#urlbar .searchmode-switcher {
+  display: none !important;
+}
+
+/* Ctrl+T (hune-launcher): the window blurs and the address field floats in
+   the middle; the rest of the top bar blurs with it. */
+#hune-launcher-backdrop {
+  display: none;
+}
+
+:root[hune-theme][hune-launcher] #hune-launcher-backdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background: color-mix(in srgb, var(--hune-frame) 30%, transparent);
+  animation: hune-launcher-in .18s var(--hune-ease-soft);
+}
+
+:root[hune-theme][hune-launcher] #browser {
+  /* backdrop-filter cannot see into a tab's page (another layer, often
+     another process), so the window under the field is blurred itself. */
+  filter: blur(7px);
+}
+
+:root[hune-theme][hune-launcher] #navigator-toolbox {
+  position: relative;
+  z-index: 2147483001 !important;
+}
+
+/* RC15 (F1, Thomas: Ctrl+T with the address field in the sidebar showed
+   the results with no field above them): the filter on #browser made it the
+   floating field's containing block, so the field was placed and blurred
+   inside the page area, under the page card. With the field in the sidebar
+   the page area's parts blur one by one, and the sidebar rises over the
+   veil as the top bar does, its other parts blurred and faded as the top
+   bar's are. */
+:root[hune-theme][hune-launcher][hune-urlbar-position="sidebar"] #browser {
+  filter: none;
+}
+
+:root[hune-theme][hune-launcher][hune-urlbar-position="sidebar"] #browser > :not(#sidebar-container) {
+  filter: blur(7px);
+}
+
+:root[hune-theme][hune-launcher][hune-launcher][hune-urlbar-position="sidebar"] #sidebar-container {
+  z-index: 2147483001 !important;
+}
+
+/* The field takes the launcher's height, not the sidebar row's 32 px: its
+   surface (the urlbar's box) stopped 16 px above its row's foot, and the
+   page showed through as a band above the results. */
+:root[hune-theme][hune-launcher][hune-urlbar-position="sidebar"] #hune-sidebar-urlbar #urlbar:not([breakout-extend]) {
+  height: var(--urlbar-height) !important;
+  min-height: var(--urlbar-height) !important;
+}
+
+:root[hune-theme][hune-launcher][hune-urlbar-position="sidebar"] :is(#sidebar-container > :not(#hune-sidebar-head), #hune-sidebar-head > :not(#hune-sidebar-urlbar), #hune-sidebar-urlbar > :not(#urlbar-container)) {
+  filter: blur(6px);
+  opacity: .45;
+  pointer-events: none;
+}
+
+/* Compact mode keeps the sidebar past the window's edge (a transform, also
+   a containing block): only the field comes out of it. */
+:root[hune-theme][hune-launcher][hune-launcher][hune-urlbar-position="sidebar"][hune-compact="true"]:not([hune-compact-mode="top"]) #sidebar-container {
+  transform: none !important;
+  opacity: 1 !important;
+  transition: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:root[hune-theme][hune-launcher][hune-urlbar-position="sidebar"][hune-compact="true"]:not([hune-compact-mode="top"]) :is(#sidebar-container > :not(#hune-sidebar-head), #hune-sidebar-head > :not(#hune-sidebar-urlbar), #hune-sidebar-urlbar > :not(#urlbar-container)) {
+  visibility: hidden;
+}
+
+:root[hune-theme][hune-launcher] :is(#nav-bar-customization-target > :not(#urlbar-container), #nav-bar > :not(#nav-bar-customization-target), #PersonalToolbar) {
+  filter: blur(6px);
+  opacity: .45;
+  pointer-events: none;
+}
+
+:root[hune-theme][hune-launcher] #urlbar {
+  /* A large field, 42 % of the window wide (440 px at least), centred, its
+     middle a third of the way down (RC4 test: it was too small; RC10, C4:
+     46 % and 52 px were a little too big). */
+  --urlbar-height: 48px;
+  position: fixed !important;
+  top: calc(100vh / 3 - var(--urlbar-height) / 2) !important;
+  left: calc(50vw - max(220px, 21vw)) !important;
+  width: max(440px, 42vw) !important;
+  height: var(--urlbar-height) !important;
+  min-height: var(--urlbar-height) !important;
+  font-size: 17px !important;
+  animation: hune-launcher-in .18s var(--hune-ease-soft);
+}
+
+:root[hune-theme][hune-launcher] #urlbar > :is(#urlbar-background, .urlbar-background) {
+  border-radius: var(--hune-r-tile) !important;
+  /* Opaque: the blurred page and greeting must not read through the field
+     at night (v0.9 RC2 test, shot 31; QA chrome-align). */
+  background: var(--hune-panel) !important;
+  box-shadow: 0 24px 64px var(--hune-card-shadow), 0 2px 8px var(--hune-card-shadow) !important;
+}
+
+/* RC10 (C4): the field alone holds the focus here; the popups' quiet line
+   instead of the 2 px focus ring, and with results open the same line and
+   the one shadow go round the field and its results together (topbar.css,
+   "open"). */
+:root[hune-theme][hune-launcher] #urlbar:is([focused], [open]) > :is(#urlbar-background, .urlbar-background) {
+  outline: none !important;
+  border: 1px solid var(--hune-popup-line) !important;
+}
+
+:root[hune-theme][hune-launcher] #urlbar[open] > :is(#urlbar-background, .urlbar-background) {
+  box-shadow: none !important;
+}
+
+:root[hune-theme][hune-launcher] #urlbar[open] .urlbarView-background {
+  background: var(--hune-panel) !important;
+  box-shadow: 0 24px 64px var(--hune-card-shadow), 0 2px 8px var(--hune-card-shadow) !important;
+}
+
+:root[hune-theme][hune-launcher] #urlbar-input {
+  text-align: start !important;
+  font-size: 17px !important;
+}
+
+:root[hune-theme][hune-launcher] #urlbar .urlbar-input-container {
+  height: var(--urlbar-height) !important;
+}
+
+:root[hune-theme][hune-launcher] #urlbar :is(#unified-extensions-button, #page-action-buttons, #identity-box, #tracking-protection-icon-container, #trust-icon-container) {
+  display: none !important;
+}
+
+:root[hune-theme][hune-launcher] #urlbar .urlbar-input-container {
+  padding-inline: 14px !important;
+}
+
+:root[hune-theme][hune-launcher] .urlbarView-row {
+  font-size: 16px !important;
+  min-height: 40px !important;
+}
+
+@keyframes hune-launcher-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[hune-theme][hune-launcher] :is(#hune-launcher-backdrop, #urlbar) {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------ split view */
+
+/* Fill and Take out, on the pane of the selected tab (hune-split). */
+:root[hune-theme] .split-view-panel {
+  position: relative;
+}
+
+/* RC7 (Thomas: the split looked shifted to one side): each pane is a page
+   card of its own, the single card's rounding, ring and shadow, and the
+   frame shows between them through a gap of the window's gutter. The
+   panes fill the card's box edge to edge, so the outer margins are the
+   single page's on every side. Firefox gave each pane a 4 px margin but
+   none at the end, and the splitter ate half the gap. */
+:root[hune-theme] #tabbrowser-tabbox:has(#tabbrowser-tabpanels:is([splitview], [data-floorp-split])) {
+  overflow: visible !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]) {
+  background-color: transparent !important;
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split])[split-view-layout^="grid"] {
+  gap: var(--hune-gap);
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]) > .split-view-panel {
+  margin: 0 !important;
+  border-radius: var(--hune-r-control) !important;
+  overflow: clip !important;
+  box-shadow: 0 0 0 1px var(--hune-card-ring), 0 6px 24px -8px var(--hune-card-shadow) !important;
+  background: var(--hune-bg);
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]) > .split-view-panel > .browserContainer {
+  border-radius: var(--hune-r-control) !important;
+  outline: none !important;
+}
+
+/* The handle between two panes is the gap itself (flex layouts; the grid
+   layouts' handles float over their gap). */
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]) > .floorp-split-handle[data-orientation="horizontal"] {
+  width: var(--hune-gap) !important;
+  margin-inline: 0 !important;
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]) > .floorp-split-handle[data-orientation="vertical"] {
+  height: var(--hune-gap) !important;
+  margin-block: 0 !important;
+}
+
+/* The reorder grips sit in the gap between the panes, not over the page
+   (X1: the pill at the top centre of each pane covered its text). Each pane
+   keeps a half of the gap, 4 px by 40 px, on its end side, the last pane on
+   its start side, so two panes that share a gap share the bar. The panes
+   clip with a margin so the grip can paint into the gap. Grid layouts keep
+   the top centre: their gaps run both ways. */
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]):not([split-view-layout^="grid"]) > .split-view-panel {
+  overflow-clip-margin: calc(var(--hune-gap) / 2);
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]):not([split-view-layout^="grid"]) > .split-view-panel > .floorp-pane-drag-grip {
+  top: 50%;
+  left: auto;
+  inset-inline: auto calc(-1 * var(--hune-gap) / 2);
+  width: calc(var(--hune-gap) / 2);
+  height: 40px;
+  transform: translateY(-50%) !important;
+  border: 0;
+  border-radius: 2px;
+  background: var(--hune-text);
+  opacity: .25;
+  box-shadow: none;
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]):not([split-view-layout^="grid"]) > .split-view-panel:last-of-type > .floorp-pane-drag-grip {
+  inset-inline: calc(-1 * var(--hune-gap) / 2) auto;
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]):not([split-view-layout^="grid"]) > .split-view-panel > .floorp-pane-drag-grip:hover {
+  opacity: .7 !important;
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]):not([split-view-layout^="grid"]) > .split-view-panel > .floorp-pane-drag-grip::after {
+  display: none;
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]):not([split-view-layout^="grid"]):has(> .floorp-split-handle[data-orientation="vertical"]) > .split-view-panel > .floorp-pane-drag-grip {
+  top: auto;
+  left: 50%;
+  inset-block: auto calc(-1 * var(--hune-gap) / 2);
+  inset-inline-end: auto;
+  width: 40px;
+  height: calc(var(--hune-gap) / 2);
+  transform: translateX(-50%) !important;
+}
+
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]):not([split-view-layout^="grid"]):has(> .floorp-split-handle[data-orientation="vertical"]) > .split-view-panel:last-of-type > .floorp-pane-drag-grip {
+  inset-block: calc(-1 * var(--hune-gap) / 2) auto;
+}
+
+:root[hune-theme] .hune-pane-tools {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 8px;
+  z-index: 11;
+  display: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--hune-panel) 92%, transparent);
+  box-shadow: 0 2px 8px var(--hune-card-shadow), 0 0 0 1px var(--hune-card-ring);
+}
+
+:root[hune-theme] .split-view-panel[hune-active] > .hune-pane-tools {
+  display: flex;
+}
+
+:root[hune-theme] .hune-pane-tools > button {
+  appearance: none;
+  width: 24px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background-color: var(--hune-text);
+  opacity: .55;
+  mask: var(--hune-pane-icon) center / 14px no-repeat;
+  cursor: default;
+}
+
+:root[hune-theme] .hune-pane-tools > button:hover {
+  opacity: .95;
+}
+
+:root[hune-theme] .hune-pane-fill {
+  --hune-pane-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-4.5 4.5M2.5 13.5 7 9'/%3E%3C/svg%3E");
+}
+
+:root[hune-theme] .hune-pane-fill[aria-pressed] {
+  --hune-pane-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5 14 2M6.5 9.5 2 14'/%3E%3C/svg%3E");
+}
+
+:root[hune-theme] .hune-pane-out {
+  --hune-pane-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E");
+}
+
+/* RC10 (E2): the layout chooser, columns, rows, grid, before Fill and Take
+   out; the layout in use is marked, a grid of two panes is off. */
+:root[hune-theme] .hune-pane-columns {
+  --hune-pane-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='5' height='10' rx='1.5'/%3E%3Crect x='9' y='3' width='5' height='10' rx='1.5'/%3E%3C/svg%3E");
+}
+
+:root[hune-theme] .hune-pane-rows {
+  --hune-pane-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'%3E%3Crect x='2.5' y='2' width='11' height='5' rx='1.5'/%3E%3Crect x='2.5' y='9' width='11' height='5' rx='1.5'/%3E%3C/svg%3E");
+}
+
+:root[hune-theme] .hune-pane-grid {
+  --hune-pane-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'%3E%3Crect x='2' y='2' width='5' height='5' rx='1.3'/%3E%3Crect x='9' y='2' width='5' height='5' rx='1.3'/%3E%3Crect x='2' y='9' width='5' height='5' rx='1.3'/%3E%3Crect x='9' y='9' width='5' height='5' rx='1.3'/%3E%3C/svg%3E");
+}
+
+:root[hune-theme] .hune-pane-tools > .hune-pane-layout[aria-pressed="true"] {
+  opacity: .95;
+  background-color: var(--hune-accent);
+}
+
+:root[hune-theme] .hune-pane-tools > .hune-pane-layout:disabled {
+  opacity: .2;
+}
+
+:root[hune-theme] .hune-pane-tools > .hune-pane-layout + .hune-pane-fill {
+  margin-inline-start: 6px;
+}
+
+/* One pane fills the split; the others and the dividers wait. */
+:root[hune-theme] #tabbrowser-tabpanels[hune-pane-maximized] > .split-view-panel:not([hune-max]),
+:root[hune-theme] #tabbrowser-tabpanels[hune-pane-maximized] > :is(.floorp-split-handle, splitter) {
+  visibility: collapse !important;
+  display: none !important;
+}
+
+:root[hune-theme] #tabbrowser-tabpanels[hune-pane-maximized] > .split-view-panel[hune-max] {
+  flex: 1 1 auto !important;
+  width: auto !important;
+  max-width: none !important;
+  height: auto !important;
+  max-height: none !important;
+  grid-area: 1 / 1 / -1 / -1 !important;
+}
+
+/* ------------------------------------------------------------ glance */
+
+/* Alt+click a link: the page opens in a card over the current one. */
+:root[hune-theme][hune-glance] #tabbrowser-tabpanels {
+  filter: blur(10px);
+}
+
+:root[hune-theme] #hune-glance-layer {
+  position: fixed;
+  z-index: 2147482000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--hune-frame) 35%, transparent);
+  border-radius: var(--hune-r-card, 16px);
+  animation: hune-launcher-in .18s var(--hune-ease-soft);
+}
+
+:root[hune-theme] .hune-glance-card {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, 84%);
+  height: 90%;
+  border-radius: var(--hune-r-tile, 24px);
+  overflow: hidden;
+  background: var(--hune-panel);
+  box-shadow: 0 28px 80px var(--hune-card-shadow), 0 0 0 1px var(--hune-card-ring);
+  animation: hune-glance-in .22s var(--hune-ease-soft);
+}
+
+:root[hune-theme] .hune-glance-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding-inline: 16px 8px;
+  font: 500 13px/1 var(--hune-font, "Red Hat Display"), sans-serif;
+  color: var(--hune-text);
+}
+
+:root[hune-theme] .hune-glance-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--hune-muted);
+}
+
+:root[hune-theme] .hune-glance-bar > button {
+  appearance: none;
+  height: 28px;
+  margin: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--hune-text);
+  font: inherit;
+}
+
+:root[hune-theme] .hune-glance-keep {
+  padding-inline: 12px;
+  background: var(--hune-hover) !important;
+}
+
+:root[hune-theme] .hune-glance-bar > button:hover {
+  background: var(--hune-press) !important;
+}
+
+:root[hune-theme] .hune-glance-close {
+  width: 28px;
+  padding: 0;
+  background-color: transparent;
+}
+
+:root[hune-theme] .hune-glance-close::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: auto;
+  background: var(--hune-text);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+:root[hune-theme] .hune-glance-browser {
+  flex: 1;
+  min-height: 0;
+}
+
+@keyframes hune-glance-in {
+  from { opacity: 0; transform: translateY(8px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[hune-theme] :is(#hune-glance-layer, .hune-glance-card) {
+    animation: none;
+  }
+}
+
+/* Firefox's spacer that lines the top bar up with the vertical tabs: the
+   field is placed by Hune (topbar.ts), the spacer would move it again. */
+:root[hune-theme][hune-urlbar-placed] #vertical-spacer {
+  display: none !important;
+}
+
+/* Help: Mozilla's feedback page (no address in Hune), "switching to a new
+   device" (Mozilla account), "Share" (Mozilla's referral page) and the
+   deceptive-site reports (Safe Browsing is off) go, in the menu bar and in
+   the main menu's Help view. */
+:root[hune-theme] :is(#feedbackPage, #helpSwitchDevice, #menu_referralsPage, [id^="menu_HelpPopup_reportPhishing"], #appMenu_feedbackPage, #appMenu_helpSwitchDevice, #appMenu_menu_referralsPage, [id^="appMenu_menu_HelpPopup_reportPhishing"]) {
+  display: none !important;
+}
+
+:root[hune-theme] #appMenu_troubleShooting + toolbarseparator {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------ zoom on a spot */
+
+/* agent L (RC6, E1): the level in the address field, only while the page
+   is zoomed (Ctrl+wheel pinch, a touchpad pinch, Ctrl +/-). One pill like
+   the field's other icons: the level in mono, then a small "back" mark; a
+   click anywhere on it goes back to 100 % (hune-zoom). */
+#hune-zoom-indicator {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: var(--h-xs);
+  margin-block: auto;
+  margin-inline: 2px;
+  padding-block: 0;
+  padding-inline: var(--s-2) 6px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hune-text) 8%, transparent);
+  color: var(--hune-text);
+  font: 500 var(--t-sm)/1 var(--font-mono);
+  cursor: default;
+  z-index: var(--z-overlay, 30);
+  animation: hune-launcher-in .16s var(--hune-ease-soft);
+}
+
+#hune-zoom-indicator[hidden] {
+  display: none;
+}
+
+#hune-zoom-indicator:hover {
+  background: color-mix(in srgb, var(--hune-text) 14%, transparent);
+}
+
+#hune-zoom-indicator:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* The "back to 100 %" mark: a small curved arrow, drawn in the text colour. */
+#hune-zoom-indicator > .hune-zoom-reset {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  opacity: .7;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6a3.5 3.5 0 1 0 1-2.5'/%3E%3Cpath d='M2.5 1.8v2.2h2.2'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+
+#hune-zoom-indicator:hover > .hune-zoom-reset {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------ motion */
+
+/* Hune's small movements, all quick and soft (tokens: --hune-ease-soft,
+   --hune-ease-wind), and none with reduced motion. Firefox's own
+   animations (download arrow, star burst, tab load burst, spinner sprite)
+   are replaced. */
+
+/* RC17 (Thomas: icons that come and go popped in at once). They fade in
+   140 ms with the soft ease: the address field's copy button, star and
+   reload (on hover or focus), the zoom pill, back and forward when they can
+   act, a tab's close button on hover. The close button and the zoom pill
+   (hune-zoom holds its box while it fades) fade out too; the copy button,
+   star and reload take no room at rest, and Gecko cannot hold a display
+   change for a fade, so they go at once as before. Nothing fades on the
+   window's first paint: the fades in start once the window has started
+   (hune-fades, hune-theme/index.ts). Reduced motion: compact.css cuts
+   every transition. */
+/* RC18 (Thomas: "the icons still appear all at once"): copy, the star,
+   the field's reload, back and forward now fold to no width instead of
+   display: none (topbar.css), so they fade and open or give back their
+   room in 140 ms, in and out; the zoom pill folds the same way while an
+   address is typed. @starting-style stays for what Firefox shows by
+   removing `hidden` (the star on a page that can be saved, the go
+   button while typing). */
+:root[hune-theme] #hune-zoom-indicator {
+  max-width: 120px;
+  transition: opacity 140ms var(--hune-ease-fade), max-width 140ms var(--hune-ease-fade) !important;
+}
+
+:root[hune-theme] #urlbar[usertyping] #hune-zoom-indicator {
+  max-width: 0;
+  min-width: 0;
+  padding-inline: 0;
+  margin-inline: 0;
+  overflow: clip;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 140ms var(--hune-ease-fade), max-width 140ms var(--hune-ease-fade),
+    visibility 0s linear 140ms !important;
+}
+
+:root[hune-theme] #hune-zoom-indicator {
+  animation: none !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:root[hune-theme] #hune-zoom-indicator[hune-leaving] {
+  opacity: 0;
+}
+
+@starting-style {
+  :root[hune-theme][hune-fades] #urlbar :is(#hune-copy-button, #star-button-box, #hune-urlbar-reload, #hune-zoom-indicator, .urlbar-go-button) {
+    opacity: 0;
+  }
+
+  :root[hune-theme][hune-fades] #nav-bar :is(#back-button, #forward-button, #reload-button, #stop-button) {
+    opacity: 0;
+  }
+}
+
+/* Reload and stop take turns while a page loads: the one that comes fades
+   in (Firefox drops the other at once). */
+:root[hune-theme] #nav-bar :is(#reload-button, #stop-button) {
+  transition: opacity 140ms var(--hune-ease-fade);
+}
+
+:root[hune-theme] #urlbar .urlbar-go-button {
+  transition: opacity 140ms var(--hune-ease-fade);
+}
+
+:root[hune-theme] #nav-bar :is(#back-button, #forward-button) {
+  transition: opacity 140ms var(--hune-ease-fade), max-width 140ms var(--hune-ease-fade),
+    padding 140ms var(--hune-ease-fade), margin 140ms var(--hune-ease-fade),
+    visibility 0s linear 0s;
+}
+
+:root[hune-theme] #nav-bar :is(#back-button, #forward-button)[disabled="true"] {
+  transition: opacity 140ms var(--hune-ease-fade), max-width 140ms var(--hune-ease-fade),
+    padding 140ms var(--hune-ease-fade), margin 140ms var(--hune-ease-fade),
+    visibility 0s linear 140ms;
+}
+
+:root[hune-theme] #vertical-tabs .tabbrowser-tab .tab-close-button {
+  transition: opacity 140ms var(--hune-ease-fade), visibility 140ms var(--hune-ease-fade);
+}
+
+:root[hune-theme] #vertical-tabs .tabbrowser-tab:not([selected], :hover) .tab-close-button {
+  opacity: 0;
+}
+
+/* Loading: a dusk arc turns in place of the favicon, and a gust of light
+   runs along the foot of the address field while the selected tab loads. */
+:root[hune-theme] .tab-throbber[busy] {
+  background: none !important;
+}
+
+:root[hune-theme] .tab-throbber[busy]::before {
+  content: "" !important;
+  display: block !important;
+  width: 16px !important;
+  height: 16px !important;
+  background: var(--hune-dusk) !important;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2a6 6 0 0 1 6 6'/%3E%3C/svg%3E") center / 16px no-repeat !important;
+  animation: hune-spin .8s linear infinite !important;
+  opacity: 1 !important;
+  transform: none;
+}
+
+@keyframes hune-spin { to { transform: rotate(360deg); } }
+
+:root[hune-theme] .tab-loading-burst[bursting]::before {
+  animation: none !important;
+  background: none !important;
+}
+
+:root[hune-theme] #urlbar-container {
+  position: relative;
+}
+
+:root[hune-theme] #urlbar-container::after {
+  /* The loading gust (RC6, A9): drawn over the whole field, in its bottom
+     2 px, clipped by the field's own rounding, so it runs from the bar's
+     first pixel to its last and stops exactly at its end. */
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--hune-r-control);
+  background: linear-gradient(90deg, transparent, var(--hune-dusk), transparent) no-repeat;
+  background-size: 35% 2px;
+  background-position: -40% 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .3s var(--hune-ease-soft);
+  z-index: 10;
+}
+
+:root[hune-theme]:has(#tabbrowser-tabs .tabbrowser-tab[selected][busy]) #urlbar-container::after {
+  opacity: .9;
+  animation: hune-gust-run 1.1s var(--hune-ease-wind) infinite;
+}
+
+@keyframes hune-gust-run {
+  from { background-position: -40% 100%; }
+  to { background-position: 140% 100%; }
+}
+
+/* Downloads: Hune's arrow, a dusk progress ring, the arrow dips when a
+   download starts and a check rises when it ends (Firefox waits for
+   these animations to end before it clears the state). */
+:root[hune-theme] #downloads-indicator-anchor {
+  list-style-image: none !important;
+  position: relative;
+}
+
+:root[hune-theme] #downloads-indicator-icon {
+  width: 16px !important;
+  height: 16px !important;
+  background: var(--hune-text-2);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5v8M4.8 7.6 8 10.8l3.2-3.2M3 13.5h10'/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+
+:root[hune-theme] #downloads-button[attention="success"] #downloads-indicator-icon {
+  background: var(--hune-dusk);
+}
+
+:root[hune-theme] #downloads-button .toolbarbutton-animatable-box:not(#downloads-indicator-progress-outer) {
+  display: none !important;
+}
+
+:root[hune-theme] #downloads-button[animate][notification] #downloads-indicator-icon {
+  visibility: visible !important;
+}
+
+:root[hune-theme] #downloads-button[animate][notification="start"] #downloads-indicator-icon {
+  animation: hune-dl-start .6s var(--hune-ease-wind);
+}
+
+:root[hune-theme] #downloads-button[animate][notification="finish"] #downloads-indicator-icon {
+  background: var(--hune-dusk);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.6 8.4l2.8 2.7 6-6.2'/%3E%3C/svg%3E");
+  animation: hune-dl-done .7s var(--hune-ease-wind);
+}
+
+@keyframes hune-dl-start {
+  0% { transform: translateY(-9px); opacity: 0; }
+  55% { transform: translateY(2px); opacity: 1; }
+  100% { transform: none; }
+}
+
+@keyframes hune-dl-done {
+  0% { transform: scale(.4); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: none; }
+}
+
+:root[hune-theme] #downloads-indicator-progress-outer {
+  background: conic-gradient(color-mix(in srgb, var(--hune-text) 14%, transparent) 0 100%) !important;
+  border-radius: 50%;
+  width: 18px !important;
+  height: 18px !important;
+  mask: radial-gradient(circle, transparent 6.2px, black 6.6px);
+}
+
+:root[hune-theme] #downloads-indicator-progress-inner {
+  width: 18px !important;
+  height: 18px !important;
+  background: conic-gradient(var(--hune-dusk) var(--download-progress-pcent), transparent var(--download-progress-pcent)) !important;
+  transition: --download-progress-pcent .3s linear;
+}
+
+/* The downloads button arrives with a breath rather than a jump. */
+:root[hune-theme] #downloads-button:not([hidden]) {
+  animation: hune-pop-in .3s var(--hune-ease-wind);
+}
+
+/* The confirmation note ("Saved", "Copied"): Hune's card, a check drawn in
+   dusk, rising in. */
+:root[hune-theme] #confirmation-hint {
+  --arrowpanel-background: var(--hune-popup);
+  --arrowpanel-color: var(--hune-text);
+  --arrowpanel-border-color: var(--hune-popup-line);
+  --arrowpanel-border-radius: 14px;
+  --panel-padding: 8px 14px 8px 10px;
+  font: 500 13px/1.3 var(--hune-font);
+}
+
+:root[hune-theme] #confirmation-hint-checkmark-image {
+  width: 18px !important;
+  height: 18px !important;
+  list-style-image: none !important;
+  background: var(--hune-dusk) !important;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.6 8.4l2.8 2.7 6-6.2'/%3E%3C/svg%3E") center / 18px no-repeat;
+  animation: none !important;
+}
+
+:root[hune-theme] #confirmation-hint-checkmark-animation-container[animate] #confirmation-hint-checkmark-image {
+  animation: hune-dl-done .5s var(--hune-ease-wind) !important;
+}
+
+/* A page saved to bookmarks: the star fills with a small lift. */
+:root[hune-theme] #star-button-animatable-box {
+  display: none !important;
+}
+
+:root[hune-theme] #star-button-box[starred] > #star-button {
+  fill: var(--hune-dusk) !important;
+}
+
+/* Pressing a button gives a little. */
+:root[hune-theme] :is(#nav-bar, #urlbar, #hune-spaces) :is(toolbarbutton, .urlbar-page-action, button):not([disabled]) :is(.toolbarbutton-icon, .urlbar-icon, svg) {
+  transition: transform .12s var(--hune-ease-soft);
+}
+
+:root[hune-theme] :is(#nav-bar, #urlbar, #hune-spaces) :is(toolbarbutton, .urlbar-page-action, button):not([disabled]):active :is(.toolbarbutton-icon, .urlbar-icon, svg) {
+  transform: scale(.88);
+}
+
+/* A new tab slides in from the left; sleeping tabs that come back out of
+   the Earlier fold rise into place. */
+:root[hune-theme] #vertical-tabs .tabbrowser-tab[fadein]:not([pinned]) {
+  animation: hune-tab-in .24s var(--hune-ease-wind);
+}
+
+:root[hune-theme]:not([hune-earlier-folded]) #vertical-tabs .tabbrowser-tab[hune-sleeper] {
+  animation: hune-tab-in .28s var(--hune-ease-wind);
+}
+
+@keyframes hune-tab-in {
+  from { opacity: 0; transform: translateX(-10px); }
+}
+
+@keyframes hune-pop-in {
+  from { opacity: 0; transform: scale(.7); }
+}
+
+/* Switching space: the window's colour glides to the new one; the tab list
+   does not move (RC13, B5, Thomas). */
+@property --hune-space {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #E0763A;
+}
+
+:root[hune-theme] {
+  transition: --hune-space var(--hune-anim) var(--hune-ease-soft);
+}
+
+/* ------------------------------------------- default browser reminder */
+
+/* One card, bottom right, on the 3rd launch (HuneDefaultReminder.sys.mjs). */
+#hune-default-reminder {
+  position: fixed;
+  z-index: 2147482000;
+  inset-block-end: 20px;
+  inset-inline-end: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, calc(100% - 40px));
+  padding-block: 10px;
+  padding-inline: 18px 10px;
+  border-radius: var(--hune-r-tile, 16px);
+  background: var(--hune-panel, Canvas);
+  color: var(--hune-text, CanvasText);
+  box-shadow: 0 18px 48px var(--hune-card-shadow), 0 0 0 1px var(--hune-card-ring);
+  font: 500 13px/1.3 var(--hune-font, "Red Hat Display"), sans-serif;
+  animation: hune-glance-in .22s var(--hune-ease-soft);
+}
+
+.hune-default-reminder-text {
+  flex: 1;
+  min-width: 0;
+  margin-inline-end: 6px;
+}
+
+#hune-default-reminder > button {
+  appearance: none;
+  height: 30px;
+  margin: 0;
+  padding-inline: 14px;
+  border: 0;
+  border-radius: var(--hune-r-control, 12px);
+  background: transparent;
+  color: var(--hune-text, CanvasText);
+  font: inherit;
+  white-space: nowrap;
+}
+
+#hune-default-reminder > .hune-default-reminder-yes {
+  background: var(--hune-accent);
+  color: var(--hune-on-accent);
+}
+
+#hune-default-reminder > .hune-default-reminder-no:hover {
+  background: var(--hune-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #hune-default-reminder {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------ find bar */
+
+/* Hune's colours and scheme, day and night. It followed the system's
+   scheme instead: by night on a light Windows, and by day on a dark one,
+   its background was the same tone as Hune's text, so the typed word and
+   the arrows were almost invisible (visual bench, find-bar). */
+:root[hune-theme="day"] findbar {
+  color-scheme: light;
+}
+
+:root[hune-theme="night"] findbar {
+  color-scheme: dark;
+}
+
+:root[hune-theme] findbar {
+  background: var(--hune-panel) !important;
+  color: var(--hune-text) !important;
+  border-top: 1px solid var(--hune-border) !important;
+}
+
+:root[hune-theme] findbar .findbar-textbox {
+  background: var(--hune-field-focus) !important;
+  color: var(--hune-text) !important;
+  border: 1px solid var(--hune-border) !important;
+  border-radius: var(--hune-r-control) !important;
+}
+
+:root[hune-theme] findbar :is(toolbarbutton, .checkbox-label, label, description) {
+  color: var(--hune-text-2) !important;
+}

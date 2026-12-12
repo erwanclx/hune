@@ -1,0 +1,1150 @@
+/* Hune browser chrome theme, the top bar: address bar, toolbar buttons, window controls, site panel, extensions in the address field and their panel, bookmarks bar.
+ * Part of hune.css (see its header), split by area in the redesign's T0
+ * (design/refonte/PLAN.md, "Files each task owns"). Moved as it was. */
+
+/* ------------------------------------------------------------ address bar */
+
+/* A wide, centred field (the prototype's), not a full-width bar. */
+:root[hune-theme] #urlbar-container {
+  justify-content: center !important;
+}
+
+:root[hune-theme]:not([hune-urlbar-placed]) #urlbar-container {
+  flex: 1 1 auto !important;
+  max-width: none !important;
+  margin-inline: auto !important;
+}
+
+/* Before the field is placed over the page (hune-theme/topbar.ts), a
+   plain centred width. Once placed, the container has its measured width
+   and margin, and the field fills it. */
+:root[hune-theme]:not([hune-urlbar-placed]) #urlbar-container > #urlbar,
+:root[hune-theme]:not([hune-urlbar-placed]) #urlbar:not([breakout-extend]) {
+  max-width: min(1080px, 60vw) !important;
+}
+
+:root[hune-theme]:not([hune-urlbar-placed]) #urlbar-container {
+  min-width: min(1080px, 60vw) !important;
+}
+
+:root[hune-theme][hune-urlbar-placed] #urlbar-container {
+  padding-inline: 0 !important;
+  flex: none !important;
+  min-width: 0 !important;
+  max-width: none !important;
+}
+
+/* The sidebar on the right: its button comes after the field in the bar and
+   goes to the end of the row, beside the main menu and above the sidebar,
+   not next to the field (v0.9 RC2 test, shot 37; QA sidebar-right). */
+:root[hune-theme][sidebar-positionend] #sidebar-button {
+  margin-inline-start: auto !important;
+}
+
+/* RC10 (Thomas, C3): with the sidebar hidden by compact mode its button
+   has nothing to fold; it goes and the bar's buttons start at the edge
+   (Ctrl+B, the layout menu and the edge peek bring the sidebar back). */
+:root[hune-theme][hune-compact="true"]:not([hune-compact-mode="top"]) #nav-bar #sidebar-button {
+  display: none !important;
+}
+
+/* The reload button (Settings, hune.topbar.reload, hune-theme/reload.ts):
+   on the left, always (default); in the address field, on hover; or
+   hidden (F5 and Ctrl+R still reload). */
+:root[hune-theme]:is([hune-reload="urlbar"], [hune-reload="hidden"]) #stop-reload-button {
+  display: none !important;
+}
+
+:root[hune-theme] #hune-urlbar-reload {
+  display: none;
+}
+
+/* Drawn always in the field, folded at rest like copy and the star (below,
+   "Address field: fewer things"). */
+:root[hune-theme][hune-reload="urlbar"] #hune-urlbar-reload {
+  display: flex;
+}
+
+/* The reload button's own image (Firefox's toolbarbutton-icons.css):
+   chrome://browser/skin/reload.svg does not exist, the button showed as an
+   empty square (RC11, B6). */
+:root[hune-theme] #hune-urlbar-reload > .urlbar-icon {
+  -moz-context-properties: fill, fill-opacity;
+  fill: currentColor;
+  list-style-image: url("chrome://global/skin/icons/reload.svg");
+}
+
+/* Firefox's "remote control" stripes (Marionette, automated tests only)
+   are dropped; the robot icon in the field stays as the cue. */
+:root[hune-theme][remotecontrol] #urlbar > .urlbar-background {
+  background-image: none !important;
+}
+
+:root[hune-theme] #urlbar-background,
+:root[hune-theme] #urlbar > .urlbar-background {
+  border-radius: var(--hune-r-control) !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  background-color: var(--hune-field) !important;
+  background-image: none !important;
+}
+
+/* The field never grows when it takes focus or opens its results (Firefox
+   widens it by the container's inline margin and block padding): the
+   background stays on the field's own box. */
+:root[hune-theme] #urlbar {
+  --urlbar-input-growth-open-inline: 0px;
+  --urlbar-input-growth-open-block: 0px;
+  --urlbar-background-overhang-open: 0px;
+}
+
+/* Focused: a 2 px ring in the detail colour, drawn inside the box so the
+   field keeps its size. Open: the results share the panel surface, tinted
+   by the space. */
+:root[hune-theme] #urlbar:is([focused], [open]) > :is(#urlbar-background, .urlbar-background) {
+  background-color: var(--hune-field-focus) !important;
+  border-color: transparent !important;
+  outline: 2px solid var(--focus) !important;
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+
+:root[hune-theme] #urlbar[open] {
+  --urlbar-background-color-focus: var(--hune-popup);
+}
+
+:root[hune-theme] #urlbar[open] > :is(#urlbar-background, .urlbar-background) {
+  background-color: var(--hune-popup) !important;
+  box-shadow: 0 12px 32px -12px var(--hune-card-shadow) !important;
+  border-radius: var(--hune-r-tile) !important;
+}
+
+/* RC10 (Thomas, C4): open, the field's box covers only its own row and
+   Firefox draws the results on a second box under it (.urlbarView-
+   background) with its own grey border: the focus ring ran down the sides,
+   then stopped where the second box began. One outline instead, the
+   popups' line, drawn by both boxes on the same edges: the field's box
+   its top and upper sides, the results' box its sides and bottom, with the
+   same rounding and one shadow. */
+:root[hune-theme] #urlbar[open] > :is(#urlbar-background, .urlbar-background) {
+  outline: none !important;
+  border-color: var(--hune-popup-line) !important;
+  box-shadow: none !important;
+}
+
+:root[hune-theme] #urlbar[open] .urlbarView-background {
+  background-color: var(--hune-popup) !important;
+  border: 1px solid var(--hune-popup-line) !important;
+  border-top-width: 0 !important;
+  /* Rounded on top too: it starts inside the field's rounded corners and
+     must not poke out of them. */
+  border-radius: var(--hune-r-tile) !important;
+  box-shadow: 0 12px 32px -12px var(--hune-card-shadow) !important;
+}
+
+/* The line between the field and its results in the same colour. */
+:root[hune-theme] #urlbar[open] .urlbarView-results {
+  border-top-color: var(--hune-popup-line) !important;
+}
+
+/* In the sidebar the field fills the sidebar's width and no more (the
+   centred width above is for the top bar and pushed the field past the
+   sidebar's edge). */
+:root[hune-theme][hune-urlbar-position="sidebar"] #hune-sidebar-urlbar > #urlbar-container {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  width: 100% !important;
+  padding-inline: 0 !important;
+  margin: 0 !important;
+}
+
+:root[hune-theme][hune-urlbar-position="sidebar"] #hune-sidebar-urlbar #urlbar {
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+/* agent L (RC6, C2, C3): in the sidebar the address field is one more row
+   of the tab list: the rows' inline edges (8 px from the window's edge, no
+   gutter on the page's side), a tab row's height and its 1 px above and
+   below. With the bookmarks bar shown the sidebar rises into the free part
+   of that bar's row (topbar.ts sets hune-sidebar-rises): no empty band
+   above the field. */
+:root[hune-theme][hune-urlbar-position="sidebar"] #hune-sidebar-head {
+  padding-block: 0 !important;
+  padding-inline: 8px 0 !important;
+  gap: 0 !important;
+}
+
+:root[hune-theme][hune-urlbar-position="sidebar"][sidebar-positionend] #hune-sidebar-head {
+  padding-inline: 0 8px !important;
+}
+
+:root[hune-theme][hune-urlbar-position="sidebar"] #hune-sidebar-urlbar {
+  --urlbar-height: var(--h-md);
+  --urlbar-container-height: var(--h-md);
+  min-height: calc(var(--h-md) + 2px) !important;
+  padding-block: 1px !important;
+}
+
+:root[hune-theme][hune-urlbar-position="sidebar"] #hune-sidebar-urlbar #urlbar:not([breakout-extend]) {
+  height: var(--h-md) !important;
+  min-height: var(--h-md) !important;
+}
+
+:root[hune-theme][hune-sidebar-rises]:not([hune-compact="true"]) #sidebar-container {
+  margin-top: calc(-1 * var(--hune-bookmarks-h, 0px)) !important;
+  position: relative;
+  z-index: 1;
+}
+
+:root[hune-theme] #urlbar-input,
+:root[hune-theme] #urlbar-scheme {
+  text-align: start;
+  color: var(--hune-text) !important;
+}
+
+:root[hune-theme] #urlbar-input::placeholder {
+  color: var(--hune-muted) !important;
+  opacity: 1 !important;
+}
+
+/* Few icons in the field: on the left the site's safety (the shield),
+   on the right copy and the star (on hover, the star stays once the page
+   is saved) and the extensions. Zoom, reader view and translation are in
+   the main menu (hune-theme/appmenu.ts); picture-in-picture is in the
+   video itself. */
+:root[hune-theme] #urlbar :is(#reader-mode-button, #translations-button, #urlbar-zoom-button, #picture-in-picture-button, #pageActionButton, #share-button, #taskbar-tabs-button, #split-view-button) {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------ toolbar buttons */
+
+:root[hune-theme] toolbarbutton .toolbarbutton-icon,
+:root[hune-theme] toolbarbutton .toolbarbutton-badge-stack {
+  border-radius: 10px !important;
+  transition: background-color .15s var(--hune-ease-soft);
+}
+
+/* Back and forward only when they can act (the prototype's rule). RC18:
+   they fold to no width rather than vanish (display: none), so they fade
+   and give their room back in 140 ms both ways (misc.css, "motion"). */
+:root[hune-theme] #nav-bar :is(#back-button, #forward-button) {
+  max-width: 64px;
+  overflow: clip;
+}
+
+:root[hune-theme] #back-button[disabled="true"],
+:root[hune-theme] #forward-button[disabled="true"] {
+  max-width: 0 !important;
+  min-width: 0 !important;
+  padding-inline: 0 !important;
+  margin-inline: 0 !important;
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------ Floorp parts */
+
+/* Window controls: Gecko's own Windows buttons, not restyled (Segoe Fluent
+   glyphs, Snap Layouts on maximise). */
+
+/* A pressed toolbar button (the sidebar toggle) is a tint, not a block. */
+:root[hune-theme] #nav-bar toolbarbutton[checked] > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+  background-color: var(--hune-hover) !important;
+}
+
+/* Address field: fewer things. Copy and the star stay, quiet until
+   hovered. */
+:root[hune-theme] #hune-copy-button[hidden] {
+  display: none !important;
+}
+
+:root[hune-theme] #hune-copy-button > .urlbar-icon {
+  -moz-context-properties: fill, fill-opacity;
+  fill: currentColor;
+  list-style-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='context-fill' stroke-width='1.4' stroke-linejoin='round'%3E%3Crect x='5.2' y='5.2' width='8.6' height='8.6' rx='2'/%3E%3Cpath d='M10.8 5.2V4a1.8 1.8 0 0 0-1.8-1.8H4A1.8 1.8 0 0 0 2.2 4v5A1.8 1.8 0 0 0 4 10.8h1.2'/%3E%3C/svg%3E");
+}
+
+/* The buttons that only show on hover take no room at rest (X1): a long
+   address in a narrow field (the sidebar, a 600 px window) keeps their 56 px.
+   RC18 (Thomas: the star hid, and its panel closed, as the pointer went from
+   the star to the panel; the icons still popped in): they fold to no width
+   instead of display: none, so they fade and open their room in 140 ms
+   both ways, and stay a moment (180 ms) after the pointer leaves. They stay
+   while the field has focus, while a panel opened from the field is open
+   (hune-anchored, hune-copy/index.ts; [open] on the button itself), and the
+   star stays on a saved page: Firefox marks #star-button, not its box,
+   [starred], so the RC6 rule on the box never kept it. The same fold hides
+   them while an address is typed (Firefox drops their whole row at once). */
+:root[hune-theme] #urlbar :is(#hune-copy-button, #star-button-box, #hune-urlbar-reload) {
+  overflow: clip;
+  transition: opacity 140ms var(--hune-ease-fade), width 140ms var(--hune-ease-fade),
+    visibility 0s;
+}
+
+:root[hune-theme] #urlbar:not(:hover, [focused], [hune-anchored]) :is(#hune-copy-button, #hune-urlbar-reload, #star-button-box:not(:has(> #star-button[starred]))):not([open]),
+:root[hune-theme] #urlbar[usertyping] :is(#hune-copy-button, #star-button-box, #hune-urlbar-reload) {
+  width: 0 !important;
+  min-width: 0 !important;
+  padding-inline: 0 !important;
+  margin-inline: 0 !important;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 140ms var(--hune-ease-fade) 180ms,
+    width 140ms var(--hune-ease-fade) 180ms, visibility 0s linear 320ms;
+}
+
+:root[hune-theme] #urlbar[usertyping] :is(#hune-copy-button, #star-button-box, #hune-urlbar-reload) {
+  transition-delay: 0s, 0s, 140ms;
+}
+
+/* Typing: the row of the field's icons stays drawn so they can fade out;
+   each one folds (above, and the zoom pill in misc.css). */
+:root[hune-theme] #urlbar[usertyping] > .urlbar-input-container > #page-action-buttons {
+  display: flex !important;
+}
+
+:root[hune-theme] #urlbar[usertyping] > .urlbar-input-container[pageproxystate="invalid"] > #page-action-buttons > :is(#hune-copy-button, #star-button-box):not([hidden]) {
+  display: flex !important;
+}
+
+/* The note under the address field after a copy. */
+#hune-copy-toast {
+  position: fixed;
+  z-index: 2147482500;
+  transform: translateX(-100%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  background: var(--hune-surface, #F3E7D6);
+  color: var(--hune-text);
+  border: 1px solid var(--hune-tab-active-ring);
+  box-shadow: 0 14px 36px var(--hune-card-shadow, rgba(40, 25, 10, .18));
+  font: 500 13px/1.3 var(--hune-font, sans-serif);
+  animation: hune-launcher-in .16s var(--hune-ease-soft);
+}
+
+#hune-copy-toast[hidden] {
+  display: none;
+}
+
+#hune-copy-toast > button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--hune-press);
+  color: var(--hune-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#hune-copy-toast > button[hidden] {
+  display: none;
+}
+
+#hune-copy-toast > button:hover {
+  background: color-mix(in srgb, var(--hune-dusk) 22%, transparent);
+}
+
+/* ------------------------------------------------------------ site panel */
+
+/* The shield's panel (Firefox's trust panel, with Hune's permissions
+   section from hune-site), redrawn in RC18 (Thomas, shot 82: still messy
+   after RC17). One column and one alignment line: every icon, the shield's
+   plate and the tracker count sit in a 28 px column 16 px inside the
+   panel's 8 px gutter; every word starts 12 px after it (64 px from the
+   panel's edge). From the top:
+   - the site: its icon and its name (cut with an ellipsis, only the name);
+   - the connection, a row of its own under the name (never cut: Firefox's
+     words are long in French), its icon tinted sage when secure, rose when
+     not, the arrow to its details at the end;
+   - one protection card, one tint, one rounding (16 px), 16 px inside: the
+     shield on its plate with what protects the page, a hairline, then the
+     trackers blocked as a number (hune-site/index.ts) with its words and
+     "Show all" on the same row;
+   - the protection switch as a plain row, its words in muted small type;
+   - the actions as 44 px rows with their icons, the arrow at the end.
+   Three sizes of type: 22 px for the number, 15 px for the two titles,
+   13 px for the rows (12 px muted for the explanations). Hune's colours
+   and shapes, no Firefox illustration; every function and string is
+   Firefox's (the trackers' sentence is read for its number and kept for
+   screen readers).
+   RC19 (Thomas, shots 84 and 85: rows, buttons and the back button far too
+   big): the same column and line, tighter. A 344 px panel, 36 px rows
+   (--hune-site-row), the card and the rows 12 px inside, a 24 px "Show
+   all", the trackers' view with a 32 px back button and 36 px rows; the
+   titles 14 px. */
+:root[hune-theme] #trustpanel-popup {
+  --hune-site-icon-col: 28px;
+  --hune-site-inset: 12px;
+  --hune-site-row: 36px;
+  --hune-site-text: calc(var(--hune-site-inset) + var(--hune-site-icon-col) + 12px);
+  --menu-panel-width: 344px;
+  --menu-panel-width-wide: 344px;
+  --controlcenter-popup-content-width: 344px;
+  font: 400 var(--t-ui)/var(--l-ui) var(--font-sans);
+  color: var(--text);
+}
+
+:root[hune-theme] #trustpanel-header-section {
+  padding: 8px 0 0;
+}
+
+/* The site, then the connection on its own row. */
+:root[hune-theme] #trustpanel-header-row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  margin: 0 8px;
+  padding: 0;
+}
+
+:root[hune-theme] #trustpanel-popup-host-wrapper {
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 40px;
+  position: relative;
+  padding-inline: var(--hune-site-text) 8px;
+}
+
+/* The site's icon in the column; a page without one keeps the column
+   empty and its name on the text line. */
+:root[hune-theme] #trustpanel-popup-host-wrapper > image {
+  position: absolute;
+  inset-inline-start: calc(var(--hune-site-inset) + 6px);
+  top: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+:root[hune-theme] #trustpanel-popup-host {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 14px/20px var(--font-sans);
+  letter-spacing: -.005em;
+  color: var(--text);
+}
+
+:root[hune-theme] #trustpanel-popup-connection {
+  --hune-chip-ink: var(--tint-sage-ink);
+  flex: 1 0 100%;
+  max-width: none;
+  min-height: 32px;
+  margin: 0 !important;
+  padding-block: 0;
+  padding-inline: var(--hune-site-inset) 12px !important;
+  gap: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  font: 400 var(--t-ui)/var(--l-ui) var(--font-sans);
+}
+
+:root[hune-theme] #trustpanel-popup:not([connection="secure"]) #trustpanel-popup-connection {
+  --hune-chip-ink: var(--tint-rose-ink);
+}
+
+:root[hune-theme] #trustpanel-popup:is([connection="chrome"], [connection="file"], [connection="extension"], [connection="associated"]) #trustpanel-popup-connection {
+  --hune-chip-ink: var(--text-2);
+}
+
+:root[hune-theme] #trustpanel-popup-connection:not([disabled]):hover {
+  background: var(--hover);
+}
+
+:root[hune-theme] #trustpanel-popup-connection:not([disabled]):hover:active {
+  background: var(--press);
+}
+
+:root[hune-theme] #trustpanel-connection-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  margin-inline: 6px 18px;
+  -moz-context-properties: fill;
+  fill: var(--hune-chip-ink);
+}
+
+:root[hune-theme] #trustpanel-connection-label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  white-space: normal;
+  color: inherit;
+}
+
+:root[hune-theme] #trustpanel-popup-connection.subviewbutton-nav::after {
+  margin-inline-start: 8px;
+  opacity: .7;
+}
+
+/* The protection card: one tint, one rounding, 12 px inside. */
+:root[hune-theme] #trustpanel-graphic-section {
+  --hune-site-bg: var(--tint-sage);
+  --hune-site-ink: var(--tint-sage-ink);
+  --hune-site-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5.5c0 4.4-3 7.6-7 9.5-4-1.9-7-5.1-7-9.5V6z'/%3E%3Cpath d='M9 12l2.2 2.2L15.5 10'/%3E%3C/svg%3E");
+  margin: 8px 8px 0;
+  padding: var(--hune-site-inset);
+  border: 0 !important;
+  border-radius: var(--r-tile);
+  background: var(--hune-site-bg) !important;
+  box-shadow: none !important;
+  color: var(--hune-site-ink);
+}
+
+:root[hune-theme] #trustpanel-popup[tracking-protection="disabled"] #trustpanel-graphic-section {
+  --hune-site-bg: var(--surface);
+  --hune-site-ink: var(--text-2);
+  --hune-site-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5.5c0 4.4-3 7.6-7 9.5-4-1.9-7-5.1-7-9.5V6z'/%3E%3Cpath d='M9.5 9.5l5 5M14.5 9.5l-5 5'/%3E%3C/svg%3E");
+}
+
+:root[hune-theme] #trustpanel-popup:is([tracking-protection="warning"], [connection="not-secure"], [connection="cert-error-page"]) #trustpanel-graphic-section {
+  --hune-site-bg: var(--tint-rose);
+  --hune-site-ink: var(--tint-rose-ink);
+  --hune-site-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5.5c0 4.4-3 7.6-7 9.5-4-1.9-7-5.1-7-9.5V6z'/%3E%3Cpath d='M12 8.5v4M12 15.5h.01'/%3E%3C/svg%3E");
+}
+
+:root[hune-theme] #trustpanel-graphic-section .trustpanel-card-main {
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+}
+
+:root[hune-theme] #trustpanel-graphic-image {
+  display: none !important;
+}
+
+/* The shield in the card's ink, on a round plate of that ink, lighter: the
+   column every icon of the panel sits in. */
+:root[hune-theme] #trustpanel-graphic-image-legacy {
+  display: block !important;
+  flex: none;
+  width: var(--hune-site-icon-col);
+  height: var(--hune-site-icon-col);
+  margin: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hune-site-ink) 16%, var(--hune-site-bg)) !important;
+  list-style-image: none !important;
+  position: relative;
+}
+
+:root[hune-theme] #trustpanel-graphic-section .trustpanel-card-main::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 6px;
+  top: 6px;
+  width: 16px;
+  height: 16px;
+  background: var(--hune-site-ink);
+  mask: var(--hune-site-icon) center / 16px no-repeat;
+  z-index: 1;
+}
+
+:root[hune-theme] #trustpanel-graphic-section .trustpanel-card-main {
+  position: relative;
+}
+
+:root[hune-theme] #trustpanel-graphic-section-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 0 0;
+  gap: 2px;
+}
+
+:root[hune-theme] #trustpanel-graphic-section .trustpanel-header {
+  margin: 0;
+  color: var(--hune-site-ink) !important;
+  font: 600 14px/20px var(--font-sans);
+}
+
+:root[hune-theme] #trustpanel-graphic-section :is(#trustpanel-description, #trustpanel-graphic-section-text > label:not(.trustpanel-header), #trustpanel-insecure-section > label:not(.trustpanel-header)) {
+  margin: 0;
+  color: color-mix(in srgb, var(--hune-site-ink) 80%, transparent) !important;
+  font-size: var(--t-sm);
+  line-height: var(--l-sm);
+}
+
+/* Under a hairline, the parts of the card that follow its head (the
+   trackers, the warning of a page not secure): on the card, not cards. */
+:root[hune-theme] #trustpanel-graphic-section .trustpanel-card-divided {
+  margin: 10px 0 0;
+  padding: 8px 0 0;
+  border: 0 !important;
+  border-top: 1px solid color-mix(in srgb, var(--hune-site-ink) 20%, transparent) !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+:root[hune-theme] #trustpanel-insecure-section {
+  padding-inline-start: calc(var(--hune-site-icon-col) + 12px) !important;
+  gap: 2px;
+}
+
+:root[hune-theme] #trustpanel-insecure-section .trustpanel-header {
+  font: 600 var(--t-ui)/var(--l-ui) var(--font-sans);
+}
+
+/* The trackers: the number in the plate's column, its words beside it,
+   "Show all" at the end of the same row. */
+:root[hune-theme] #trustpanel-blocker-section {
+  display: grid !important;
+  grid-template-columns: minmax(var(--hune-site-icon-col), auto) 1fr auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 0;
+}
+
+:root[hune-theme] #trustpanel-blocker-section > :is(#trustpanel-blocker-section-header, label:not(.hune-tracker-label)) {
+  /* Read for its number (hune-site), shown by the number and its words. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  margin: 0;
+}
+
+:root[hune-theme] #trustpanel-blocker-section .hune-tracker-count {
+  grid-column: 1;
+  justify-self: center;
+  margin: 0;
+  color: var(--hune-site-ink);
+  font: 600 var(--t-xl)/var(--l-xl) var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+}
+
+:root[hune-theme] #trustpanel-blocker-section .hune-tracker-label {
+  grid-column: 2;
+  min-width: 0;
+  margin: 0;
+  color: var(--hune-site-ink);
+  font: 500 var(--t-ui)/var(--l-ui) var(--font-sans);
+}
+
+:root[hune-theme] #trustpanel-blocker-section > moz-button-group {
+  grid-column: 3;
+  margin: 0;
+  padding: 0;
+}
+
+/* "Show all" is a moz-button: the host stays bare, its inner button
+   (::part(button)) is the quiet pill. */
+:root[hune-theme] #trustpanel-blocker-see-all {
+  margin: 0;
+  padding: 0;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  /* RC19: moz-button sizes its words by these, over ::part (13 px on CI). */
+  --button-font-size: var(--t-sm);
+  --button-font-size-small: var(--t-sm);
+}
+
+:root[hune-theme] #trustpanel-blocker-see-all::part(button) {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hune-site-ink) 14%, transparent);
+  color: var(--hune-site-ink);
+  font: 600 var(--t-sm)/var(--l-sm) var(--font-sans);
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+:root[hune-theme] #trustpanel-blocker-see-all:hover::part(button) {
+  background: color-mix(in srgb, var(--hune-site-ink) 22%, transparent);
+}
+
+:root[hune-theme] #trustpanel-blocker-see-all:hover:active::part(button) {
+  background: color-mix(in srgb, var(--hune-site-ink) 30%, transparent);
+}
+
+:root[hune-theme] #trustpanel-blocker-see-all:focus-visible::part(button) {
+  outline: 2px solid var(--hune-site-ink);
+  outline-offset: 2px;
+}
+
+/* The protection switch: a plain row, its words on the text line. */
+:root[hune-theme] #trustpanel-toggle-section {
+  margin: 4px 8px 0;
+  padding-block: 8px;
+  padding-inline: var(--hune-site-text) 12px;
+  border-radius: 0;
+  background: none;
+}
+
+:root[hune-theme] #trustpanel-toggle-checkbox-container {
+  align-items: center;
+  gap: 12px;
+}
+
+:root[hune-theme] #trustpanel-etp-label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font: 500 var(--t-ui)/var(--l-ui) var(--font-sans);
+}
+
+:root[hune-theme] #trustpanel-etp-description {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: var(--t-sm);
+  line-height: var(--l-sm);
+}
+
+:root[hune-theme] #trustpanel-popup toolbarseparator {
+  margin: 4px 12px;
+  padding: 0;
+  border: 0;
+  height: 1px;
+  background: var(--hune-popup-line);
+}
+
+:root[hune-theme] #trustpanel-clear-cookies-footer {
+  margin: 0;
+  padding: 0;
+}
+
+/* The actions: 36 px rows, the icon in the column, the words on the text
+   line, the arrow at the end. */
+:root[hune-theme] #trustpanel-popup .subviewbutton:not(#trustpanel-popup-connection) {
+  min-height: var(--hune-site-row);
+  margin: 0 8px;
+  padding-block: 0;
+  padding-inline: var(--hune-site-inset) 12px;
+  gap: 12px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: var(--t-ui);
+}
+
+:root[hune-theme] #trustpanel-popup .subviewbutton:not(#trustpanel-popup-connection) > .toolbarbutton-text {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  text-align: start;
+}
+
+:root[hune-theme] #trustpanel-popup .subviewbutton:not([disabled]):not(#trustpanel-popup-connection):is(:hover, [_moz-menuactive]) {
+  background: var(--hover);
+}
+
+:root[hune-theme] #trustpanel-popup .subviewbutton:not([disabled]):not(#trustpanel-popup-connection):hover:active {
+  background: var(--press);
+}
+
+:root[hune-theme] #trustpanel-popup .subviewbutton[disabled] {
+  opacity: .5;
+}
+
+:root[hune-theme] #trustpanel-popup .subviewbutton-nav:not(#trustpanel-popup-connection)::after {
+  margin-inline-start: auto;
+}
+
+:root[hune-theme] :is(#trustpanel-clear-cookies-button, #hune-forget-site, #trustpanel-privacy-link) > .toolbarbutton-icon {
+  display: none;
+}
+
+:root[hune-theme] :is(#trustpanel-clear-cookies-button, #hune-forget-site, #trustpanel-privacy-link)::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-inline: 6px;
+  background: var(--icon);
+  mask: var(--hune-site-row-icon) center / 16px no-repeat;
+}
+
+:root[hune-theme] #trustpanel-clear-cookies-button {
+  --hune-site-row-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M8%202a6%206%200%201%200%206%206%202%202%200%200%201-2-2%202%202%200%200%201-2-2%202%202%200%200%201-2-2z'/%3E%3Cpath%20d='M5.5%207.5h.01M8%2010.5h.01M10.5%209h.01M6%2010h.01'/%3E%3C/svg%3E");
+}
+
+:root[hune-theme] #hune-forget-site {
+  --hune-site-row-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M2.5%204.5h11M6%204.5V3h4v1.5M4%204.5l.7%208.5h6.6l.7-8.5M6.8%207v3.5M9.2%207v3.5'/%3E%3C/svg%3E");
+}
+
+:root[hune-theme] #trustpanel-privacy-link {
+  --hune-site-row-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M3%204.5h5M11%204.5h2M3%2011.5h2M8%2011.5h5'/%3E%3Ccircle%20cx='9.5'%20cy='4.5'%20r='1.5'/%3E%3Ccircle%20cx='6.5'%20cy='11.5'%20r='1.5'/%3E%3C/svg%3E");
+}
+
+/* A subview's head (the trackers' view, shot 85): a 32 px back button on
+   the column, the title in the row's type. */
+:root[hune-theme] #trustpanel-popup .panel-header {
+  min-height: 0;
+  padding: 6px 8px;
+  gap: 8px;
+}
+
+:root[hune-theme] #trustpanel-popup .panel-header > h1 {
+  font: 600 var(--t-ui)/var(--l-ui) var(--font-sans);
+}
+
+:root[hune-theme] #trustpanel-popup .panel-header > .subviewbutton-back:not(#trustpanel-popup-connection) {
+  flex: none;
+  box-sizing: border-box;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  margin-inline-start: calc(var(--hune-site-inset) - 2px);
+  padding: 8px;
+  justify-content: center;
+}
+
+:root[hune-theme] #trustpanel-popup-mainView > :last-child {
+  margin-bottom: 8px;
+}
+
+/* Hune's section (hune-site/index.ts): the permissions the site holds, as
+   rows on the text line, no tile of their own. */
+#hune-site-section {
+  display: grid;
+  gap: 0;
+  margin: 4px 8px 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font: 400 var(--t-ui)/var(--l-ui) var(--font-sans);
+  color: var(--text);
+}
+
+#hune-site-section[hidden],
+#hune-site-section [hidden] { display: none !important; }
+
+#hune-site-section button {
+  appearance: none;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  cursor: default;
+}
+
+#hune-site-section .hune-site-title {
+  margin: 4px 0;
+  padding-inline: var(--hune-site-text) 12px;
+  font: 500 var(--t-xs)/var(--l-xs) var(--font-mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+#hune-site-section .hune-site-perms {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#hune-site-section .hune-site-perms li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding-inline: var(--hune-site-text) 8px;
+  border-radius: var(--r-sm);
+}
+
+#hune-site-section .hune-site-perms li:hover { background: var(--hover); }
+
+#hune-site-section .hune-site-perm { flex: 1; font-weight: 500; }
+#hune-site-section .hune-site-state { color: var(--muted); font-size: var(--t-sm); }
+
+#hune-site-section .hune-site-remove {
+  width: var(--h-xs);
+  height: var(--h-xs);
+  border-radius: var(--r-sm);
+  background-color: transparent;
+  position: relative;
+}
+
+#hune-site-section .hune-site-remove::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  background-color: var(--muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M4.5 4.5l7 7M11.5 4.5l-7 7'/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+
+#hune-site-section .hune-site-remove:hover { background-color: var(--press); }
+#hune-site-section .hune-site-remove:hover::before { background-color: var(--text); }
+
+#hune-site-section button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* ------------------------------------------------------------ extensions in the address field */
+
+/* The extensions button sits at the right end of the field (moved there by
+   hune-theme/layout.ts), the size of the field's own icons. */
+:root[hune-theme] #urlbar #unified-extensions-button {
+  margin: 0 !important;
+  margin-inline-end: 2px !important;
+  padding: 0 !important;
+  align-self: center;
+  -moz-context-properties: fill, fill-opacity;
+  fill: var(--hune-muted);
+}
+
+:root[hune-theme] #urlbar #unified-extensions-button > .toolbarbutton-badge-stack {
+  padding: 5px !important;
+  border-radius: 9px !important;
+}
+
+:root[hune-theme] #urlbar #unified-extensions-button:hover > .toolbarbutton-badge-stack {
+  background-color: color-mix(in srgb, var(--hune-text) 8%, transparent) !important;
+}
+
+:root[hune-theme] #urlbar #unified-extensions-button[open] > .toolbarbutton-badge-stack {
+  background-color: color-mix(in srgb, var(--hune-text) 12%, transparent) !important;
+}
+
+/* ------------------------------------------------------------ bookmarks bar */
+
+/* A quiet row under the address bar: Red Hat Display, small pills. */
+/* The tab list starts right under the top bar: the bookmarks bar only
+   holds bookmarks over the page, so its left part is free. */
+:root[hune-theme][hune-urlbar-placed] #sidebar-container {
+  margin-top: calc(-1 * var(--hune-bookmarks-h, 0px)) !important;
+  position: relative;
+  z-index: 1;
+}
+
+/* Right under the address field and exactly as wide (hune-theme/topbar.ts
+   sets the two variables). */
+:root[hune-theme] #PersonalToolbar {
+  --hune-bookmarks-height: 30px;
+  min-height: var(--hune-bookmarks-height) !important;
+  max-height: var(--hune-bookmarks-height) !important;
+  padding: 0 12px 4px !important;
+}
+
+/* The bookmarks start where the field does (over the page), or, with the
+   address in the sidebar, where the page card does: never over the sidebar,
+   never under the page's title. */
+:root[hune-theme] #PersonalToolbar {
+  /* -1px: the first button's 1px margin, so its edge meets the field's. */
+  padding-inline-start: calc(var(--hune-url-left, 12px) - 1px) !important;
+  padding-inline-end: 12px !important;
+}
+
+:root[hune-theme][hune-urlbar-placed] #PersonalToolbar {
+  padding-inline-end: 0 !important;
+}
+
+:root[hune-theme][hune-urlbar-placed] #PersonalToolbar > #personal-toolbar-empty,
+:root[hune-theme][hune-urlbar-placed] #PersonalToolbar > #personal-bookmarks {
+  max-width: var(--hune-url-width) !important;
+}
+
+:root[hune-theme] #PersonalToolbar toolbarbutton.bookmark-item {
+  margin: 0 1px !important;
+  padding: 3px 9px !important;
+  min-height: 24px !important;
+  border-radius: 9px !important;
+  color: var(--hune-text-2) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  background: transparent !important;
+  transition: background-color .15s var(--hune-ease-soft);
+}
+
+:root[hune-theme] #PersonalToolbar toolbarbutton.bookmark-item:hover,
+:root[hune-theme] #PersonalToolbar toolbarbutton.bookmark-item[open] {
+  background: color-mix(in srgb, var(--hune-text) 7%, transparent) !important;
+  color: var(--hune-text) !important;
+}
+
+:root[hune-theme] #PersonalToolbar toolbarbutton.bookmark-item > .toolbarbutton-icon {
+  /* The size the favicon files are drawn for: 16px, never scaled. */
+  width: 16px !important;
+  height: 16px !important;
+  margin-inline-end: 6px !important;
+  image-rendering: auto;
+  object-fit: contain;
+}
+
+/* RC10 (Thomas, RC9 test): the folder glyph of the bookmarks bar was drawn
+   with a hairline that looks pixelated on a scaled screen. A filled folder
+   with rounded corners, drawn for the 16px box, in the text colour. */
+:root[hune-theme] #PersonalToolbar toolbarbutton.bookmark-item[container]:not([query]),
+:root[hune-theme] menu.bookmark-item[container]:not([query]) {
+  list-style-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='16'%20height='16'%20viewBox='0%200%2016%2016'%3E%3Cpath%20fill='context-fill'%20fill-opacity='context-fill-opacity'%20d='M1.75%204.25a1.5%201.5%200%200%201%201.5-1.5h2.9c.4%200%20.78.16%201.06.44l.98.98c.14.14.33.22.53.22h3.78a1.5%201.5%200%200%201%201.5%201.5v5.35a1.5%201.5%200%200%201-1.5%201.5H3.25a1.5%201.5%200%200%201-1.5-1.5z'/%3E%3C/svg%3E") !important;
+  -moz-context-properties: fill, fill-opacity;
+  fill: currentColor;
+  fill-opacity: .72;
+}
+:root[hune-theme] #PersonalToolbar toolbarbutton.bookmark-item[container]:not([query]):is(:hover, [open]) {
+  fill-opacity: .95;
+}
+
+/* RC10 (Thomas, E3): a bookmark with no name is its icon alone, a rounded
+   square as tall as the other items, not a wide pill around a lone icon. */
+:root[hune-theme] #PersonalToolbar toolbarbutton.bookmark-item:is([label=""], :not([label])) {
+  /* Its icon and 4 px all round, centred in the row: the bar stretches
+     its items to the row's height, which would make it taller than wide. */
+  padding: 4px !important;
+  min-width: 0 !important;
+  width: auto !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  align-self: center !important;
+}
+
+:root[hune-theme] #PersonalToolbar toolbarbutton.bookmark-item:is([label=""], :not([label])) > .toolbarbutton-icon {
+  margin: 0 !important;
+}
+
+:root[hune-theme] #PersonalToolbar toolbarbutton.bookmark-item:is([label=""], :not([label])) > .toolbarbutton-text {
+  display: none !important;
+}
+
+/* RC10 (E4): one rule for favicons at night, here as on the tabs and the
+   new tab's shortcuts: no plate, except under an icon too dark to read
+   (hune-dark-icon, hune-theme/bookmark-icons.ts). */
+:root[hune-theme="night"] #PersonalToolbar toolbarbutton.bookmark-item[hune-dark-icon] > .toolbarbutton-icon {
+  box-sizing: content-box !important;
+  padding: var(--icon-plate-pad, 2px) !important;
+  margin: calc(-1 * var(--icon-plate-pad, 2px)) !important;
+  margin-inline-end: calc(6px - var(--icon-plate-pad, 2px)) !important;
+  border-radius: var(--icon-plate-r, 5px) !important;
+  background-color: var(--icon-plate, #F3EADF) !important;
+}
+
+:root[hune-theme="night"] #PersonalToolbar toolbarbutton.bookmark-item[hune-dark-icon]:is([label=""], :not([label])) > .toolbarbutton-icon {
+  margin-inline-end: calc(-1 * var(--icon-plate-pad, 2px)) !important;
+}
+
+/* An empty bar shows nothing: no hint, and the row shrinks to a sliver. */
+:root[hune-theme] #personal-toolbar-empty {
+  display: none !important;
+}
+
+:root[hune-theme] #PersonalToolbar:has(#personal-toolbar-empty:not([hidden])) {
+  --hune-bookmarks-height: 4px;
+  padding-block: 0 !important;
+}
+
+/* RC7: a bar shown then hidden kept its 4 px of padding (the heights above
+   win over Firefox's collapse), so the page card sat 4 px lower than
+   before the bar was ever shown. Hidden, it takes no room at all. */
+:root[hune-theme] #navigator-toolbox #PersonalToolbar[collapsed] {
+  --hune-bookmarks-height: 0px;
+  padding-block: 0 !important;
+}
+
+/* Compact mode hides the bookmarks bar with the top bar (compact mode
+   section). */
+
+/* On Hune's own pages the identity chip is the logo alone: the name next to
+   it repeats what the window already says. */
+:root[hune-theme] #identity-box.chromeUI #identity-icon-label {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------ extensions panel */
+
+/* With no extension: Hune's gust line in place of Firefox's illustration
+   (words set by hune-theme/layout.ts). */
+#unified-extensions-empty-state > img.extensions-onboardingpanel-state {
+  display: none !important;
+}
+
+#unified-extensions-empty-state::before {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: 8px auto 4px;
+  border-radius: 18px;
+  background-color: var(--hune-dusk);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M3 15c4-5 8-5 12-2s5 2 6 1M3 19c4-3 8-3 12-1M7 9c3-3 6-3 9-1'/%3E%3C/svg%3E") center / 40px no-repeat;
+}
+
+/* ------------------------------------------------------------ top bar modes */
+
+/* With the address in the sidebar the top bar is normal (44 px), reduced
+   (32 px: navigation, menu, Windows buttons) or hidden (hune-topbar-mode,
+   set by hune-theme/layout.ts). Alone on top it is always normal. */
+:root[hune-theme][hune-urlbar-position="sidebar"][hune-topbar-mode="reduced"] {
+  --hune-bar: 32px;
+}
+
+/* agent G1 (RC6): hidden, the top bar keeps a slim strip for the Windows
+   buttons, always shown, and for dragging the window. They were invisible
+   until the pointer found a 4 px edge, so the window could not be closed
+   or resized from Hune (verifier, finding 1). The strip holds nothing else:
+   the bar's buttons are at the sidebar's head. */
+:root[hune-theme][hune-urlbar-position="sidebar"][hune-topbar-mode="hidden"] #nav-bar {
+  min-height: var(--hune-caption-strip) !important;
+  height: var(--hune-caption-strip) !important;
+  max-height: var(--hune-caption-strip) !important;
+  padding: 0 !important;
+}
+
+:root[hune-theme][hune-urlbar-position="sidebar"][hune-topbar-mode="hidden"] #nav-bar > :not(.titlebar-buttonbox-container) {
+  display: none !important;
+}
+
+:root[hune-theme][hune-urlbar-position="sidebar"][hune-topbar-mode="hidden"] #nav-bar > .titlebar-buttonbox-container {
+  margin-inline-start: auto !important;
+}
+
+/* The sidebar on the window's start side rises beside the strip, to the
+   window's top: the strip is only over the page. On the end side it stays
+   under the strip, which holds the Windows buttons there. */
+:root[hune-theme][hune-urlbar-position="sidebar"][hune-topbar-mode="hidden"]:not([sidebar-positionend], [hune-compact="true"]) #sidebar-container {
+  margin-top: calc(-1 * (var(--hune-caption-strip) + var(--hune-bookmarks-h, 0px))) !important;
+  position: relative;
+  z-index: 1;
+}
+
+/* ------------------------------------------------------------ domain in the sidebar */
+
+/* In the sidebar the field shows the domain only (hune-theme/topbar.ts
+   keeps the label); editing shows the whole address. The label sits in the
+   input's own box (X1: the box ends where the buttons begin, so the domain
+   is never under one, whatever the icons or the width), over the hidden
+   text. */
+#hune-urlbar-domain {
+  display: none;
+}
+
+:root[hune-theme][hune-urlbar-position="sidebar"][hune-urlbar-domain] #urlbar:not([focused], [open]) :is(#urlbar-input, #urlbar-scheme) {
+  color: transparent !important;
+  opacity: 0;
+}
+
+:root[hune-theme][hune-urlbar-position="sidebar"][hune-urlbar-domain] #urlbar:not([focused], [open]) #hune-urlbar-domain {
+  display: block;
+  position: absolute;
+  inset: 0;
+  line-height: 28px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  color: var(--hune-text);
+}

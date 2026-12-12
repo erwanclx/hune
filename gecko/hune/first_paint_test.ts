@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// The first frame of a browser window (hune-theme/early.ts): Hune's frame
+// colour before the theme feature runs, no Windows start-up skeleton.
+//
+//   deno test -A hune/first_paint_test.ts
+
+import { assert, assertEquals } from "@std/assert";
+import {
+  FIRST_PAINT_DAY,
+  FIRST_PAINT_NIGHT,
+  firstPaintCss,
+  NATIVE_FILL_PREFS,
+  registerFirstPaint,
+  syncNativeFill,
+} from "../browser-features/chrome/common/hune-theme/early.ts";
+import { huneprefs } from "./apply.ts";
+
+Deno.test("first paint: the frame colours are the theme's own", () => {
+  const frame = Deno.readTextFileSync(
+    new URL("./chrome/theme/frame.css", import.meta.url),
+  );
+  assert(frame.includes(`--hune-frame: ${FIRST_PAINT_DAY};`));
+  assert(frame.includes(`--hune-frame: ${FIRST_PAINT_NIGHT};`));
+});
+
+Deno.test("first paint: day first, night only under a dark scheme, browser windows only", () => {
+  const css = firstPaintCss();
+  assert(
+    css.indexOf(FIRST_PAINT_DAY) < css.indexOf("prefers-color-scheme:dark"),
+  );
+  assert(
+    css.indexOf("prefers-color-scheme:dark") < css.indexOf(FIRST_PAINT_NIGHT),
+  );
+  for (const rule of css.match(/:root[^{]*/g) ?? []) {
+    assert(rule.includes('[windowtype="navigator:browser"]'), rule);
+    assert(rule.includes(":not([hune-theme])"), rule);
+  }
+});
+
+Deno.test("first paint: registered once as a user sheet", () => {
+  const seen: string[] = [];
+  let registered = false;
+  const sss = {
+    USER_SHEET: 1,
+    sheetRegistered: () => registered,
+    loadAndRegisterSheet: (uri: unknown, type: number) => {
+      assertEquals(type, 1);
+      seen.push(String(uri));
+      registered = true;
+    },
+  };
+  registerFirstPaint(sss, (s) => s);
+  registerFirstPaint(sss, (s) => s);
+  assertEquals(seen.length, 1);
+  assert(seen[0].startsWith("data:text/css,"));
+});
+
+Deno.test("first paint: the startup module registers the sheet", () => {
+  const startup = Deno.readTextFileSync(
+    new URL(
+      "../browser-features/modules/modules/NoranekoStartup.sys.mts",
+      import.meta.url,
+    ),
+  );
+  assert(/registerFirstPaint\(\s*Cc\[/.test(startup));
+});
+
+function fakePrefs(user: Record<string, string> = {}) {
+  const values = { ...user };
+  return {
+    values,
+    getStringPref: (n: string, f: string) => values[n] ?? f,
+    setStringPref: (n: string, v: string) => {
+      values[n] = v;
+    },
+    prefHasUserValue: (n: string) => n in values,
+    clearUserPref: (n: string) => {
+      delete values[n];
+    },
+  };
+}
+
+Deno.test("native fill: the window's system colour is the frame's, day and night", () => {
+  assertEquals(NATIVE_FILL_PREFS, {
+    "ui.window": FIRST_PAINT_DAY,
+    "ui.window.dark": FIRST_PAINT_NIGHT,
+  });
+  const p = fakePrefs();
+  syncNativeFill(p, false);
+  assertEquals(p.values, {
+    "ui.window": FIRST_PAINT_DAY,
+    "ui.window.dark": FIRST_PAINT_NIGHT,
+  });
+  syncNativeFill(p, false);
+  assertEquals(Object.keys(p.values).length, 2);
+});
+
+Deno.test("native fill: a high contrast theme gets its own colours back", () => {
+  const p = fakePrefs({
+    "ui.window": FIRST_PAINT_DAY,
+    "ui.window.dark": FIRST_PAINT_NIGHT,
+  });
+  syncNativeFill(p, true);
+  assertEquals(p.values, {});
+  syncNativeFill(p, true);
+  assertEquals(p.values, {});
+});
+
+Deno.test("native fill: a colour the user set is never touched", () => {
+  const p = fakePrefs({ "ui.window": "#000000" });
+  syncNativeFill(p, false);
+  assertEquals(p.values["ui.window"], "#000000");
+  assertEquals(p.values["ui.window.dark"], FIRST_PAINT_NIGHT);
+  syncNativeFill(p, true);
+  assertEquals(p.values, { "ui.window": "#000000" });
+});
+
+Deno.test("native fill: browser windows keep it in step, private ones do not write it", () => {
+  const index = Deno.readTextFileSync(
+    new URL(
+      "../browser-features/chrome/common/hune-theme/index.ts",
+      import.meta.url,
+    ),
+  );
+  assert(/syncNativeFill\(Services\.prefs, !contrast\.matches\)/.test(index));
+  assert(index.includes('"(prefers-contrast: no-preference)"'));
+  assert(/isPrivate\s*\?\s*null/.test(index));
+});
+
+Deno.test("private windows: night asked of the window, not of an attribute Firefox sets later", () => {
+  const index = Deno.readTextFileSync(
+    new URL(
+      "../browser-features/chrome/common/hune-theme/index.ts",
+      import.meta.url,
+    ),
+  );
+  assert(/PrivateBrowsingUtils\.isWindowPrivate\(win\)/.test(index));
+  assert(/const isPrivate = isWindowPrivate\(win\);/.test(index));
+  assert(!index.includes('getAttribute("privatebrowsingmode")'));
+});
+
+Deno.test("first paint: the start-up skeleton is off", () => {
+  assert(
+    /pref\("browser\.startup\.preXulSkeletonUI", false\);/.test(huneprefs()),
+  );
+});

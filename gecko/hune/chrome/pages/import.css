@@ -1,0 +1,706 @@
+/* The importer (import.js), in settings and in the welcome tour. Uses the
+   colours of base.css. */
+
+.hune-import {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  text-align: start;
+}
+
+.imp-wait,
+.imp-none {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* The empty message sits in the grid of browser cards: one whole row, not
+   one card's width (it wrapped after "this"). */
+.imp-none { grid-column: 1 / -1; }
+
+.imp-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.imp-source {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color .15s var(--ease-soft), box-shadow .15s var(--ease-soft);
+}
+
+.imp-source:hover { border-color: color-mix(in srgb, var(--dusk) 40%, var(--border)); }
+
+.imp-source[aria-checked="true"] {
+  border-color: var(--dusk);
+  box-shadow: 0 0 0 3px var(--glow);
+}
+
+.imp-source:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The same plate as every logo (tokens.css, "agent P"). */
+.imp-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--brand-plate-size);
+  height: var(--brand-plate-size);
+  overflow: hidden;
+  border-radius: var(--brand-plate-radius);
+  background: var(--brand-plate);
+  box-shadow: inset 0 0 0 1px var(--brand-plate-line);
+}
+.imp-avatar img {
+  width: var(--brand-plate-glyph);
+  height: var(--brand-plate-glyph);
+  object-fit: contain;
+}
+.imp-avatar img.packaged { width: 100%; height: 100%; }
+
+.imp-text {
+  display: grid;
+  min-width: 0;
+}
+
+.imp-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Two lines before the ellipsis: "Trouvé sur cet ordinateur" was cut
+   after "ordin…" in a card of the minimum width. */
+.imp-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+}
+
+.imp-detail {
+  display: grid;
+  gap: 12px;
+}
+
+.imp-detail:empty { display: none; }
+
+.imp-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.imp-profile .hui-select { max-width: 100%; }
+
+.imp-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.imp-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--field);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.imp-kind:has(input:checked) {
+  border-color: color-mix(in srgb, var(--dusk) 55%, var(--border));
+  background: color-mix(in srgb, var(--dusk) 8%, var(--field));
+}
+
+.imp-kind input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--dusk);
+}
+
+.imp-note,
+.imp-warn {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dusk) 8%, transparent);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.imp-note[hidden] { display: none; }
+
+.imp-go,
+.imp-delete {
+  justify-self: start;
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--bg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.imp-go:disabled { opacity: .45; cursor: default; }
+
+.imp-delete {
+  height: 34px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.imp-progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.imp-progress:empty { display: none; }
+
+.imp-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.imp-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.6px solid var(--muted);
+}
+
+.imp-step[data-state="running"] .imp-dot {
+  border-color: var(--dusk);
+  border-right-color: transparent;
+  animation: imp-spin .8s linear infinite;
+}
+
+.imp-step[data-state="done"] .imp-dot {
+  border-color: var(--dusk);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.4 8.3l2.3 2.2 4.9-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat,
+    var(--dusk);
+}
+
+.imp-step[data-state="failed"] .imp-dot {
+  border-color: #C0563A;
+  background: #C0563A;
+}
+
+/* Skipped is a choice, not a failure: a neutral, dashed dot. */
+.imp-step[data-state="skipped"] .imp-dot {
+  border-style: dashed;
+  border-color: var(--muted);
+}
+
+.imp-history {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.imp-history[hidden] { display: none; }
+
+.imp-ext {
+  display: grid;
+  gap: 10px;
+}
+
+.imp-ext:empty { display: none; }
+
+.imp-ext-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.imp-ext-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.imp-ext-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.imp-ext-name {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--field);
+  font-size: 14px;
+}
+
+.imp-password:empty { display: none; }
+
+.imp-password { display: grid; gap: 8px; }
+
+@keyframes imp-spin { to { transform: rotate(360deg); } }
+
+.imp-count {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.imp-csv {
+  display: grid;
+  gap: 8px;
+}
+
+.imp-ok,
+.imp-error {
+  margin: 0;
+  font-size: 14px;
+}
+
+.imp-error { color: #C0563A; }
+
+.imp-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.imp-link {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--dusk) 60%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.imp-link:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+
+.imp-file-result:empty { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .imp-step[data-state="running"] .imp-dot { animation: none; }
+  .what .srow[data-state="running"] .imp-bar::before { animation: none; }
+}
+
+/* ------------------------------------------------------------------------
+   The first launch window's step (welcome.html, design/refonte/
+   02-first-launch.html): browser tiles and a list of what to bring, on the
+   redesign's tokens (theme/tokens.css). */
+
+.ob-import { display: block; }
+
+/* Compact (RC6, A4): the browsers as small cards, logo over the name (X1:
+   beside it, the 110 px cards of a 1135 px window cut "LibreWolf" and
+   "Profil principal"), so the step fits that window with no scroll. */
+.ob-import .browsers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ob-import .browser {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  row-gap: 2px;
+  min-width: 0;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: var(--r-tile);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font: 500 var(--t-ui, 14px)/1.25 var(--font-sans);
+  text-align: center;
+  cursor: pointer;
+}
+.ob-import .browser .logo { margin-bottom: 2px; }
+
+/* The chosen browser is ringed in the dusk detail colour, as in Settings'
+   importer (.imp-source): the sand action colour made a near-white ring at
+   night (fix-v2, Thomas on his Zen card). A hovered card takes a little of it. */
+.ob-import .browser { transition: box-shadow var(--dur-fast) var(--ease-soft); }
+.ob-import .browser:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dusk) 45%, var(--line)); }
+.ob-import .browser[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--dusk); }
+.ob-import .browser:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ob-import .browser .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-import .browser .s { max-width: 100%; overflow: hidden; color: var(--muted); font-size: var(--t-xs, 12px); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The same plate as every logo (tokens.css, "agent P"). */
+.ob-import .logo.lg { width: var(--brand-plate-size); height: var(--brand-plate-size); border-radius: var(--brand-plate-radius); }
+.ob-import .logo.lg img { width: var(--brand-plate-glyph); height: var(--brand-plate-glyph); object-fit: contain; }
+.ob-import .logo.lg img.packaged { width: 100%; height: 100%; }
+.ob-import .logo.lg .letter,
+.imp-avatar .letter,
+.ext-icon .letter {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand-plate);
+  color: var(--brand-plate-letter);
+  font: 600 14px/1 var(--font-sans);
+}
+
+.ob-import .imp-profile { margin: 0 0 6px; color: var(--muted); }
+.ob-import .imp-profile[hidden] { display: none; }
+
+.ob-import .what {
+  display: block;
+  border-radius: var(--r-tile);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+/* "Change browser" (RC16): no browser chosen, no list. */
+.ob-import .what[hidden] { display: none; }
+
+.ob-import .what .srow {
+  display: flex;
+  height: auto;
+  min-height: 34px;
+  padding: 2px 14px;
+  gap: 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--t-body);
+}
+
+.ob-import .what .srow + .srow { box-shadow: inset 0 1px 0 var(--line); }
+.ob-import .what .srow .main .t { font-weight: 400; }
+.ob-import .what .hui-select { min-width: 0; }
+.ob-import .what .hui-select > .select { min-width: 0; height: 26px; }
+.ob-import .what .meta:empty { display: none; }
+
+/* Progress: one round mark at the end of each row, after its count. Waiting
+   is an empty ring, running a turning ring, done a filled check in the "ok"
+   colour, failed a cross in the "danger" one. Nothing is drawn under the
+   rows, so no bar can be out of step with the one above it. */
+.imp-bar {
+  flex: none;
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--line);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-soft);
+}
+
+.imp-bar i { display: none; }
+
+.what .srow:is([data-state="waiting"], [data-state="running"], [data-state="done"], [data-state="failed"]) .imp-bar { opacity: 1; }
+.what .srow[data-state="running"] .imp-bar {
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+.what .srow[data-state="running"] .imp-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--accent);
+  animation: imp-spin .9s linear infinite;
+}
+.what .srow[data-state="done"] .imp-bar { background: var(--ok); box-shadow: none; }
+.what .srow[data-state="done"] .imp-bar::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 3px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--page);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.what .srow[data-state="failed"] .imp-bar { background: var(--danger); box-shadow: none; }
+.what .srow[data-state="failed"] .imp-bar::before,
+.what .srow[data-state="failed"] .imp-bar::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--page);
+  transform: rotate(45deg);
+}
+.what .srow[data-state="failed"] .imp-bar::after { transform: rotate(-45deg); }
+.what.running :is(.srow, .imp-icons-row).off { opacity: .45; }
+
+/* The mark takes the place of the row's box (RC14, P1): the box is inert
+   once the import starts and the mark says what became of it. Nothing is
+   kept for a mark at the end of the row, so the count and the controls sit
+   flush right before, during and after the import, and a mark that shows
+   moves nothing. */
+.ob-import .what :is(.srow, .imp-icons-row) { position: relative; }
+.ob-import .what .imp-bar {
+  position: absolute;
+  inset-inline-start: 13px;
+  top: calc(50% - 9px);
+  pointer-events: none;
+}
+.ob-import .what :is(.srow, .imp-icons-row):is([data-state="waiting"], [data-state="running"], [data-state="done"], [data-state="failed"]) input.check {
+  visibility: hidden;
+}
+
+/* The result: one line with what came in, then, in the same card, the offer
+   to fetch the icons of the sites. */
+.imp-summary { margin: 12px 0 0; font-size: var(--t-body); color: var(--text-2); }
+.imp-summary:empty { display: none; }
+.imp-summary[data-state="failed"] { color: var(--danger); }
+.imp-summary[data-state]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  vertical-align: 1px;
+}
+.imp-summary[data-state="failed"]::before { background: var(--danger); }
+
+/* A hidden button stays hidden: .btn sets a display that beat [hidden],
+   which showed "Try the others again" during the pass (RC6, A1). */
+.hune-import [hidden] { display: none !important; }
+
+.imp-icons:empty { display: none; }
+.imp-icons {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 14px;
+  border-radius: var(--r-tile);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.imp-icons .imp-note { margin: 0; padding: 0; background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imp-icons-actions { display: flex; align-items: center; gap: 8px; min-height: var(--h-sm); }
+.imp-icons-status { margin-inline-end: auto; }
+.imp-icons-bar {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.imp-icons-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--dur-fast, .15s) linear;
+}
+.imp-icons-status {
+  color: var(--muted);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A steady box (RC10, A3): the bar and the status line stay from the first
+   draw to the end; the end state only changes colours. */
+.imp-icons[data-phase="done"] .imp-icons-bar i { background: var(--ok); }
+.imp-icons[data-phase="done"] .imp-icons-status { color: var(--ok); }
+.imp-icons[data-phase="finishing"] .imp-icons-bar i { animation: imp-finishing 1.4s ease-in-out infinite alternate; }
+@keyframes imp-finishing { from { opacity: 1; } to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  .imp-icons[data-phase="finishing"] .imp-icons-bar i { animation: none; }
+}
+
+/* The icon pass as the last row of the import list (RC13, C1): same height,
+   rhythm, box and round mark as the rows above, with its count and buttons.
+   RC14 (Thomas's last test): a row like the others from the start, its box
+   ticked by default; its mark follows the same states (data-state). */
+.ob-import .what .imp-icons-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  min-height: 34px;
+  padding: 4px 14px;
+  border-radius: 0;
+  box-shadow: inset 0 1px 0 var(--line);
+  font-size: var(--t-body);
+  cursor: pointer;
+}
+.imp-icons-row input.check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--dusk);
+}
+/* No bookmarks to bring: nothing to fetch icons for, greyed. */
+.ob-import .what .imp-icons-row:has(> input.check:disabled) { opacity: .45; cursor: default; }
+.imp-icons-row .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.imp-icons-row .main .t { font-weight: 400; }
+.imp-icons-row .main .d { color: var(--muted); font-size: var(--t-sm); line-height: var(--l-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-icons-row .imp-icons-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+.imp-icons-row:is([data-state="waiting"], [data-state="running"], [data-state="done"]) .imp-bar { opacity: 1; }
+.imp-icons-row[data-state="running"] .imp-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--accent);
+  animation: imp-spin .9s linear infinite;
+}
+.imp-icons-row[data-state="done"] .imp-bar { background: var(--ok); box-shadow: none; }
+.imp-icons-row[data-state="done"] .imp-bar::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 3px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--page);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.ob-import .what .imp-icons-row[data-state="done"] .imp-count { color: var(--ok); }
+@media (prefers-reduced-motion: reduce) {
+  .imp-icons-row[data-state="running"] .imp-bar::before { animation: none; }
+}
+
+.ob-import .what .srow[data-state="done"] .imp-count { color: var(--ok); }
+.ob-import .what .srow[data-state="failed"] .imp-count { color: var(--danger); }
+
+.ob-import .imp-password { margin-top: 8px; justify-items: start; }
+.ob-import .imp-note { max-width: 640px; }
+
+/* ------------------------------------------------------------ extensions
+   The Extensions list (RC6, A10): the welcome tour's mini step and
+   Settings, Import. A search, a count, all / none, then one row per
+   extension in a list that scrolls on its own (forty and more stay usable);
+   rows Hune cannot bring are greyed with their reason. */
+.ext-pick { gap: 8px; min-height: 0; }
+.ext-tools { display: flex; align-items: center; gap: 6px; }
+.ext-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--h-sm, 30px);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control, 12px);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--t-sm, 13px);
+}
+.ext-search:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.ext-count {
+  margin-inline: 4px;
+  color: var(--muted);
+  font-size: var(--t-sm, 13px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ext-pick .imp-ext-list {
+  gap: 2px;
+  max-height: min(46vh, 400px);
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-tile, 16px);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.ext-pick .imp-ext-item { display: block; }
+.ext-row {
+  display: grid;
+  grid-template-columns: auto var(--brand-plate-size) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: var(--r-control, 12px);
+}
+.ext-row:hover { background: var(--hover, var(--field)); }
+.ext-pick .imp-ext-item:is([data-kind="none"], [data-kind="installed"]) .ext-row { opacity: .55; }
+.ext-icon {
+  display: grid;
+  place-items: center;
+  width: var(--brand-plate-size);
+  height: var(--brand-plate-size);
+  overflow: hidden;
+  border-radius: var(--brand-plate-radius);
+  background: var(--brand-plate);
+  box-shadow: inset 0 0 0 1px var(--brand-plate-line);
+}
+.ext-icon img { width: var(--brand-plate-glyph); height: var(--brand-plate-glyph); object-fit: contain; }
+.ext-main { display: grid; min-width: 0; line-height: 1.25; }
+.ext-pick .imp-ext-name {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--t-ui, 14px);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ext-sub {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--t-xs, 12px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ext-tag.direct { background: var(--tint-sage); color: var(--tint-sage-ink); }
+.ext-tag.equivalent { background: var(--tint-sand); color: var(--tint-sand-ink); }
+
+/* The passwords row (RC10, A2): its text on the left, the CSV button on the
+   right, shown only while the row is ticked. */
+.imp-csv-pick { margin-inline-start: auto; gap: 6px; display: inline-flex; align-items: center; }
+.imp-csv-pick .i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.imp-csv-pick:not([hidden]) + .imp-count { margin-inline-start: 8px; }
+.imp-icons-row .btn { height: 26px; }

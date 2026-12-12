@@ -1,0 +1,32 @@
+/* Hune browser chrome theme.
+ *
+ * Source of truth: .da/tokens.css (colours, type, radii, motion). Day is
+ * light sand, night is a true dark desert; actions are ink by day and sand
+ * by night; details are sunset orange by day and violet by night.
+ *
+ * Loaded into browser.xhtml as an author sheet by the hune-theme feature
+ * (browser-features/chrome/common/hune-theme). The feature sets
+ * hune-theme="day" | "night" on the root from the hune.theme.mode pref
+ * (system | day | night) and the system colour scheme, and
+ * hune-compact="true" when compact mode is on (Ctrl+B), and hune-compact-mode
+ * says what it hides: "full" (both bars), "top" or "left".
+ *
+ * Split by area (design/refonte/PLAN.md, T0): this file only imports them,
+ * in this order. tokens.css holds the redesign's tokens; each area file
+ * belongs to one task of the redesign. Order matters: a later file wins a
+ * tie between two rules.
+ */
+
+@import url("tokens.css");
+@import url("frame.css");
+@import url("topbar.css");
+@import url("sidebar.css");
+@import url("menus.css");
+@import url("compact.css");
+@import url("misc.css");
+@import url("space-theme.css");
+@import url("private.css");
+@import url("folders.css");
+@import url("overlays.css");
+@import url("perf.css");
+@import url("update.css");
