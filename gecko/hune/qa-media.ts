@@ -164,57 +164,34 @@ const SETUP = `
     return { w: window.innerWidth, h: window.innerHeight, tabs: gBrowser.tabs.length };
   })();`;
 
-/** Starts a loop that draws the window every `interval` ms for `ms` ms. */
-const CAPTURE = `
-  const [ms, interval, scale] = arguments;
-  const W = Math.round(window.innerWidth * scale), H = Math.round(window.innerHeight * scale);
-  const c = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-  c.width = W; c.height = H;
-  const k = c.getContext("2d");
-  window.__cap = (async () => {
-    const out = [];
-    const t0 = performance.now();
-    while (performance.now() - t0 < ms) {
-      const t = performance.now();
-      k.save();
-      k.scale(scale, scale);
-      k.drawWindow(window, 0, 0, window.innerWidth, window.innerHeight, "rgb(255,0,255)", k.DRAWWINDOW_DRAW_VIEW | k.DRAWWINDOW_USE_WIDGET_LAYERS);
-      k.restore();
-      out.push({ t: Math.round(t - t0), d: c.toDataURL("image/jpeg", 0.86) });
-      const spent = performance.now() - t;
-      await new Promise((r) => setTimeout(r, Math.max(0, interval - spent)));
-    }
-    return out;
-  })();
-  return true;`;
-
+/**
+ * Screenshots in a loop, as the usual way gives them (about 13 a second):
+ * `steps` fire at their time (ms from the start) between two frames.
+ */
 async function motion(
   m: M,
   scene: string,
   ms: number,
-  act: () => Promise<void>,
+  steps: Array<[number, () => Promise<void>]>,
   d: Record<string, unknown>,
-  lead = 250,
 ): Promise<void> {
-  await chrome(m, CAPTURE, [ms, 70, 0.5]);
-  await sleep(lead);
-  await act();
-  const got = await chrome<Array<{ t: number; d: string }>>(
-    m,
-    `return window.__cap;`,
-  );
   Deno.mkdirSync(DIR, { recursive: true });
   const frames: Frame[] = [];
-  got.forEach((f, i) => {
-    const file = `${scene}-${String(i).padStart(3, "0")}.jpg`;
-    const bin = Uint8Array.from(
-      atob(f.d.slice(f.d.indexOf(",") + 1)),
-      (c) => c.charCodeAt(0),
+  const todo = [...steps];
+  const t0 = Date.now();
+  for (let i = 0; Date.now() - t0 < ms; i++) {
+    while (todo.length && Date.now() - t0 >= todo[0][0]) {
+      await todo.shift()![1]();
+    }
+    const t = Date.now() - t0;
+    const file = `${scene}-${String(i).padStart(3, "0")}.png`;
+    Deno.writeFileSync(
+      path.join(DIR, file),
+      await m.takeScreenshot({ full: false }),
     );
-    Deno.writeFileSync(path.join(DIR, file), bin);
-    frames.push({ t: f.t, file });
-  });
-  d[scene] = { lead, frames };
+    frames.push({ t, file });
+  }
+  d[scene] = { frames };
 }
 
 export async function checkDocsMedia(
@@ -228,6 +205,9 @@ export async function checkDocsMedia(
   const base = `http://127.0.0.1:${(server.addr as Deno.NetAddr).port}`;
   const dots = (i: number) =>
     `document.querySelectorAll("#hune-spaces .hune-spaces-dot")[${i}].click(); return true;`;
+  const g = (code: string) => () => chrome(m0(), code).then(() => {});
+  let cur: M | null = null;
+  const m0 = () => cur!;
   try {
     for (const theme of ["day", "night"]) {
       const s = await start(bin, {
@@ -238,60 +218,62 @@ export async function checkDocsMedia(
         },
       });
       const { m } = s;
+      cur = m;
       try {
         await sleep(3000);
         d[`setup-${theme}`] = await chrome(m, SETUP, [base]);
         await still(m, `hero-${theme}`);
 
-        await motion(m, `folders-${theme}`, 3600, async () => {
-          await chrome(m, `window.__media.g.collapsed = true; return true;`);
-          await sleep(1500);
-          await chrome(m, `window.__media.g.collapsed = false; return true;`);
-          await sleep(1200);
-        }, d);
-        await still(m, `folders-${theme}`);
+        await motion(m, `folders-${theme}`, 4200, [
+          [400, g(`window.__media.g.collapsed = true; return true;`)],
+          [2200, g(`window.__media.g.collapsed = false; return true;`)],
+        ], d);
 
-        await motion(m, `spaces-${theme}`, 5200, async () => {
-          await chrome(m, dots(1));
-          await sleep(2300);
-          await chrome(m, dots(0));
-          await sleep(1800);
-        }, d);
-        await still(m, `spaces-${theme}`);
+        await motion(m, `spaces-${theme}`, 5000, [
+          [400, g(dots(1))],
+          [2600, g(dots(0))],
+        ], d);
 
-        await motion(m, `compact-${theme}`, 4600, async () => {
-          await chrome(
-            m,
-            `Services.prefs.setStringPref("hune.compact.mode", "full"); Services.prefs.setBoolPref("hune.compact.enabled", true); return true;`,
-          );
-          await sleep(1900);
-          await still(m, `compact-${theme}`);
-          await chrome(
-            m,
-            `Services.prefs.setBoolPref("hune.compact.enabled", false); return true;`,
-          );
-          await sleep(1500);
-        }, d);
+        await motion(m, `compact-${theme}`, 4600, [
+          [
+            400,
+            g(
+              `Services.prefs.setStringPref("hune.compact.mode", "full"); Services.prefs.setBoolPref("hune.compact.enabled", true); return true;`,
+            ),
+          ],
+          [
+            2500,
+            g(
+              `Services.prefs.setBoolPref("hune.compact.enabled", false); return true;`,
+            ),
+          ],
+        ], d);
+
+        await motion(m, `icons-${theme}`, 4200, [
+          [
+            400,
+            g(
+              `return (async () => { const st = SidebarController.getUIState(); await SidebarController.updateUIState({ ...st, launcherExpanded: false }); return true; })();`,
+            ),
+          ],
+          [
+            2400,
+            g(
+              `return (async () => { const st = SidebarController.getUIState(); await SidebarController.updateUIState({ ...st, launcherExpanded: true }); return true; })();`,
+            ),
+          ],
+        ], d);
 
         if (theme === "day") {
-          await motion(m, "theme-day", 3400, async () => {
-            await chrome(
-              m,
-              `Services.prefs.setStringPref("hune.theme.mode", "night"); return true;`,
-            );
-            await sleep(2600);
-          }, d);
-          await still(m, "theme-night-after");
+          await motion(m, "theme-day", 3600, [
+            [
+              400,
+              g(
+                `Services.prefs.setStringPref("hune.theme.mode", "night"); return true;`,
+              ),
+            ],
+          ], d);
         }
-
-        // The usual screenshot in a loop: how many frames a second it gives.
-        const t0 = Date.now();
-        let n = 0;
-        while (Date.now() - t0 < 3000) {
-          await m.takeScreenshot({ full: false });
-          n++;
-        }
-        d[`burst-${theme}`] = { screenshots: n, seconds: 3 };
       } finally {
         await quit(s);
       }
