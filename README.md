@@ -24,16 +24,17 @@ to be your main browser.
 
 ## Status
 
-**Version 1.0.0.** Hune is ready for daily use and passes the project's
-checks on Windows (more than 190 automated checks, run in a real window on
-CI). Download the installer from the
+**Version 1.** Hune is ready for daily use and passes the project's checks on
+Windows (more than 190 automated checks, run in a real window on CI).
+Download the installer from the
 [latest release](https://github.com/hune-browser/hune/releases/latest).
 
-**This first build is not code-signed yet.** Windows SmartScreen will warn:
-choose *More info*, then *Run anyway*. Each release lists the SHA-256 of the
-installer so you can check it. A signed build comes with the next release.
-Hune updates itself afterwards: a small card tells you when a new version is
-ready, and only the changed files are downloaded.
+**The installer is not code-signed yet.** Windows SmartScreen will warn:
+choose *More info*, then *Run anyway*. The SHA-256 of each file is in
+`SHA256SUMS` on the release page, so you can check what you downloaded. A
+code-signed installer is planned. Hune updates itself afterwards: a small card
+tells you when a new version is ready, and only the changed files are
+downloaded.
 
 - Windows 10 and 11 (x86_64) is the main platform.
 - Linux builds for development and is not supported. macOS is not set up.
@@ -44,7 +45,7 @@ ready, and only the changed files are downloaded.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/welcome-night.webp">
-    <img src="docs/media/welcome-day.webp" alt="The welcome tour: choose day, night or the system theme" width="640">
+    <img src="docs/media/welcome-day.webp" alt="The welcome tour: choose day, night or the system theme" width="860">
   </picture>
 </p>
 
@@ -54,25 +55,28 @@ chooses a search engine, offers uBlock Origin and sets up the first spaces.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/space-editor-night.webp">
-    <img src="docs/media/space-editor-day.webp" alt="The space editor: a name, an icon, a colour and a gradient" width="640">
+    <img src="docs/media/space-editor-day.webp" alt="The space editor: a name, an icon, a colour and a gradient" width="860">
   </picture>
 </p>
 
 Each space has a name, an icon, a colour (or a gradient) and a glow. The
 sidebar and the page frame take its colour.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/media/spaces.gif" alt="Switching from the Personal space to the Work space: the sidebar and the page frame change colour"><br><sub>Spaces: each has its own colour, tabs and cookies.</sub></td>
-    <td width="50%"><img src="docs/media/folders.gif" alt="A folder of two tabs folding and unfolding in the sidebar"><br><sub>Folders: fold a group, and its tabs sleep.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/media/compact.gif" alt="Compact mode: the sidebar and top bar hide, the page takes the window"><br><sub>Compact mode: the page takes the whole window.</sub></td>
-    <td width="50%"><img src="docs/media/icons.gif" alt="The sidebar folding to icons only and back"><br><sub>Icons only: the tab list folds to a narrow column.</sub></td>
-  </tr>
-</table>
+<p align="center"><img src="docs/media/spaces.gif" alt="Switching from the Personal space to the Work space: the sidebar and the page frame change colour" width="860"><br><sub><b>Spaces.</b> Each space has its own colour, tabs and, if you want, cookies.</sub></p>
 
-<sub>These clips are frames of the real browser, recorded by the project's Windows test run (<code>gecko/hune/qa-media.ts</code>). The pages in them are test pages written for the run.</sub>
+<p align="center"><img src="docs/media/tabs.gif" alt="Clicking through three tabs, closing one and opening a new tab" width="860"><br><sub><b>Tabs.</b> Vertical tabs; the selected one takes the space colour.</sub></p>
+
+<p align="center"><img src="docs/media/folders.gif" alt="A folder of two tabs folding and unfolding in the sidebar" width="860"><br><sub><b>Folders.</b> Fold a group and its tabs sleep.</sub></p>
+
+<p align="center"><img src="docs/media/compact.gif" alt="Compact mode: the sidebar and top bar hide and the page takes the window" width="860"><br><sub><b>Compact mode.</b> Ctrl+B: the page takes the whole window.</sub></p>
+
+<p align="center"><img src="docs/media/icons.gif" alt="The sidebar folding to icons only and back" width="860"><br><sub><b>Icons only.</b> The tab list folds to a narrow column of icons.</sub></p>
+
+<p align="center"><img src="docs/media/colour.gif" alt="The space card, with five colours picked in turn and the window taking each one" width="860"><br><sub><b>Space colour.</b> Pick a colour in the space card and the sidebar and frame follow.</sub></p>
+
+<p align="center"><img src="docs/media/theme.gif" alt="The window changing from day to night" width="860"><br><sub><b>Day and night.</b> Day, night, or follow Windows; the switch cross-fades.</sub></p>
+
+<sub>These clips and the window captures are the real browser, recorded by the project's Windows test run (<code>gecko/hune/qa-media.ts</code>). The pages inside them are test pages written for the run.</sub>
 
 ## Features
 
@@ -102,8 +106,7 @@ The full list is in [`gecko/FEATURES.md`](gecko/FEATURES.md).
 
 ## What it does not have
 
-- A public build yet (see Status), and automatic updates: releases are signed
-  and installed by hand for now.
+- A code-signed installer yet (see Status).
 - Sync between devices. No sync service is planned.
 - User scripts. Mods (CSS) exist; scripts come later.
 - Google Safe Browsing is off, so Hune does not warn about dangerous sites the
@@ -113,8 +116,8 @@ The full list is in [`gecko/FEATURES.md`](gecko/FEATURES.md).
 
 ## Install
 
-Once `v1.0.0` is out, download the signed installer from the
-[releases page](https://github.com/hune-browser/hune/releases) and run it. It
+Download the installer from the
+[latest release](https://github.com/hune-browser/hune/releases/latest) and run it (SmartScreen will warn: *More info*, then *Run anyway*). It
 installs for the current user and needs no administrator rights. A portable
 zip is published next to it.
 
