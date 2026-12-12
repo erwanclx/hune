@@ -19,7 +19,7 @@
 import * as path from "@std/path";
 import { type Finding, quit, sleep, start } from "./qa-core.ts";
 import { activate } from "./qa-rc14.ts";
-import { chrome, DIR, handler, QUIET, serve } from "./qa-media.ts";
+import { chrome, DIR, handler, QUIET } from "./qa-media.ts";
 
 async function ffmpegExe(): Promise<string> {
   const find = async () => {
