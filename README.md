@@ -24,11 +24,16 @@ to be your main browser.
 
 ## Status
 
-**Version 1, in its last test.** The v1 candidate runs and passes the
-project's checks on Windows (more than 130 automated checks, run in a real
-window on CI). The first public build, `v1.0.0`, ships only signed, after a
-last hand test. Until it lands there is no installer to download; the code and
-every change are here.
+**Version 1.0.0.** Hune is ready for daily use and passes the project's
+checks on Windows (more than 190 automated checks, run in a real window on
+CI). Download the installer from the
+[latest release](https://github.com/hune-browser/hune/releases/latest).
+
+**This first build is not code-signed yet.** Windows SmartScreen will warn:
+choose *More info*, then *Run anyway*. Each release lists the SHA-256 of the
+installer so you can check it. A signed build comes with the next release.
+Hune updates itself afterwards: a small card tells you when a new version is
+ready, and only the changed files are downloaded.
 
 - Windows 10 and 11 (x86_64) is the main platform.
 - Linux builds for development and is not supported. macOS is not set up.

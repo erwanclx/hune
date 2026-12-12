@@ -50,7 +50,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [gecko]
+    branches: [gecko, main]
     paths:
       - gecko/ci/RUN
       - gecko/hune/**
