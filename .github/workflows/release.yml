@@ -626,6 +626,11 @@ jobs:
           pattern: hune-packs
           path: gecko/_dist/packs
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-notes
+          path: gecko/_dist/notes
+
       # The key is in this step's environment only. sign stamps seq (the
       # signing time): browsers refuse a manifest signed before one seen.
       - name: Sign the manifest
@@ -797,6 +802,11 @@ jobs:
           name: release-assets
           path: gecko/_dist/rel
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-notes
+          path: gecko/_dist/notes
+
       - name: Sign with a throwaway key
         id: key
         run: |
@@ -804,7 +814,7 @@ jobs:
           priv="$(awk '$1 == "private" {print $2}' "$RUNNER_TEMP/key.txt")"
           echo "::add-mask::$priv"
           echo "public=$(awk '$1 == "public" {print $2}' "$RUNNER_TEMP/key.txt")" >> "$GITHUB_OUTPUT"
-          HUNE_RELEASE_KEY="$priv" deno run -A hune/release.ts sign _dist/manifest/body.json > _dist/hune-updates/hune-release.json
+          HUNE_RELEASE_KEY="$priv" deno run -A hune/release.ts sign _dist/manifest/body.json --notes _dist/notes/tag-message.txt > _dist/hune-updates/hune-release.json
           rm "$RUNNER_TEMP/key.txt"
 
       - name: What the real upload would run
