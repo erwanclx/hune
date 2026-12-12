@@ -202,6 +202,8 @@ export const realShell = (cwd: string): Shell => ({
       stdout: opts?.inherit ? "inherit" : "piped",
       stderr: opts?.inherit ? "inherit" : "piped",
     }).outputSync();
+    // An inherited stream has no captured bytes: reading it throws.
+    if (opts?.inherit) return { code: out.code, out: "", err: "" };
     const dec = (b: Uint8Array | null) => b ? new TextDecoder().decode(b) : "";
     return { code: out.code, out: dec(out.stdout), err: dec(out.stderr) };
   },
