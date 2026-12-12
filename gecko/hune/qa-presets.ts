@@ -186,6 +186,8 @@ export const ALL_CHECKS = [
   "rc19-site-panel",
   "rc19-private-icon",
   "update-popup",
+  "docs-media",
+  "docs-matrix",
 ];
 
 /**
