@@ -1,0 +1,747 @@
+/* Hune new tab page. Colours and radii from .da/tokens.css.
+ *
+ * Hune's own desert fills the page (the day dune, the starry night with the
+ * orange horizon: .da/hero-*.jpg); the time and the greeting sit in its sky,
+ * then one search field and, under it, a few recent links. A small round
+ * button at the bottom left opens the tasks, the page's settings sit at the
+ * bottom right.
+ *
+ * One rule for every surface over the picture: a single glass layer (one
+ * background, one 1 px border, one shadow). Nothing is stacked on another
+ * glass layer, and focus changes the border colour instead of adding a halo. */
+
+@font-face {
+  font-family: "Red Hat Display";
+  src: url("chrome://hune-fonts/content/RedHatDisplay.ttf") format("truetype");
+  font-weight: 300 900;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("chrome://hune-fonts/content/InstrumentSerif-Italic.ttf") format("truetype");
+  font-style: italic;
+}
+
+:root {
+  --ease-wind: cubic-bezier(.16, .9, .24, 1);
+  --ease-soft: cubic-bezier(.2, .8, .2, 1);
+  --bg: #FBF6EE;
+  --text: #2B2118;
+  --text-2: #4A3B2D;
+  --muted: #6E5E4C;
+  --border: rgba(255, 255, 255, .7);
+  --glass: rgba(255, 252, 247, .6);
+  --glass-strong: rgba(255, 252, 247, .86);
+  --glass-hover: rgba(255, 252, 247, .78);
+  --dusk: #E0763A;
+  /* Focus rings: --dusk is 2.9:1 on sand, under the 3:1 a focus needs
+     (WCAG 1.4.11); this deeper sunset is 3.6:1 even on a tinted tile. */
+  --focus: #B8561F;
+  --shadow: rgba(80, 50, 20, .22);
+  --picture: url("chrome://hune-pages/content/backgrounds/desert-day.webp");
+  color-scheme: light;
+}
+
+:root[hune-theme="night"] {
+  --bg: #0E0C11;
+  --text: #F3EADF;
+  --text-2: #DCD1C4;
+  --muted: #B3A69A;
+  --border: rgba(243, 234, 223, .18);
+  --glass: rgba(30, 26, 38, .6);
+  --glass-strong: rgba(26, 23, 32, .88);
+  --glass-hover: rgba(44, 38, 54, .72);
+  --dusk: #A99BE6;
+  --focus: #A99BE6; /* 6.6:1 or more on night surfaces */
+  --shadow: rgba(0, 0, 0, .55);
+  --picture: url("chrome://hune-pages/content/backgrounds/desert-night.webp");
+  color-scheme: dark;
+}
+
+/* The night picture with the orange horizon, unless it is turned off. */
+:root[hune-theme="night"][hune-glow="on"] {
+  --picture: url("chrome://hune-pages/content/backgrounds/desert-night-glow.webp");
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 "Red Hat Display", system-ui, sans-serif;
+  /* Small windows and large zoom: the page scrolls rather than clips. */
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+[hidden] { display: none !important; }
+
+/* ------------------------------------------------------------ the picture */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--picture) center 62% / cover no-repeat, var(--bg);
+  animation: fade-in .8s var(--ease-soft) both;
+}
+
+:root[hune-background="colour"] .backdrop {
+  background: var(--wallpaper-colour, var(--wp-base));
+}
+
+:root[hune-background="gradient"] .backdrop {
+  background: var(--wp-g-dusk);
+}
+:root[hune-gradient="dunes"][hune-background="gradient"] .backdrop { background: var(--wp-g-dunes); }
+:root[hune-gradient="honey"][hune-background="gradient"] .backdrop { background: var(--wp-g-honey); }
+:root[hune-gradient="rose"][hune-background="gradient"] .backdrop { background: var(--wp-g-rose); }
+:root[hune-gradient="sage"][hune-background="gradient"] .backdrop { background: var(--wp-g-sage); }
+
+:root[hune-background="custom"] .backdrop {
+  background: var(--custom, var(--bg)) center / cover no-repeat, var(--bg);
+}
+
+:root[hune-background="photos"] .backdrop {
+  background: var(--photo, var(--bg)) center / cover no-repeat, var(--bg);
+}
+
+/* A soft veil behind the text, so it reads on any picture. */
+.backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(60% 42% at 50% 36%, color-mix(in srgb, var(--bg) 38%, transparent), transparent 70%);
+}
+
+/* On a picture the veil is stronger, and the whole image is tinted a little
+   with the theme's colour. */
+:root[hune-background="custom"] .backdrop::after,
+:root[hune-background="photos"] .backdrop::after {
+  background:
+    radial-gradient(60% 42% at 50% 36%, color-mix(in srgb, var(--bg) 55%, transparent), transparent 75%),
+    linear-gradient(180deg, transparent 60%, color-mix(in srgb, var(--bg) 35%, transparent)),
+    color-mix(in srgb, var(--bg) 14%, transparent);
+}
+
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+
+/* ------------------------------------------------------------ centre */
+
+main {
+  position: relative;
+  width: min(680px, calc(100% - 48px));
+  margin: 0 auto;
+  padding-top: max(12vh, 48px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hello {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.time {
+  font-size: clamp(64px, 15vh, 128px);
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -.045em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  animation: rise .9s .3s var(--ease-soft) both;
+}
+
+.today {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  /* One space wide between "Good morning," and the date. */
+  gap: 4px .28em;
+  margin: 10px 0 0;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: .01em;
+  color: var(--text-2);
+  animation: rise .9s .4s var(--ease-soft) both;
+}
+
+
+.dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .5;
+}
+
+.weather {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.weather .dot { margin-inline-end: 4px; }
+
+.weather .sky {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.weather .place { color: var(--muted); }
+
+/* ------------------------------------------------------------ search */
+
+/* One wide field, like a search engine's home, but it searches with the
+   engine chosen in Hune's settings and opens addresses directly. */
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 56px;
+  margin-top: 32px;
+  padding: 0 7px 0 20px;
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  background: var(--glass);
+  backdrop-filter: blur(26px) saturate(1.5);
+  box-shadow: 0 18px 48px -20px var(--shadow);
+  transition: background-color .2s var(--ease-soft), border-color .2s var(--ease-soft);
+  animation: rise .9s .5s var(--ease-soft) both;
+}
+
+.search:hover { background: var(--glass-hover); }
+
+.search:focus-within {
+  background: var(--glass-strong);
+  border-color: color-mix(in srgb, var(--text) 28%, transparent);
+}
+
+.engine {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+}
+
+/* The engine's logo on the same plate as everywhere (tokens.css, "agent
+   P"), at the field's size: white, rounded a quarter of its side. */
+.engine img,
+.engine svg {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.engine img {
+  box-sizing: border-box;
+  background: var(--brand-plate, #FFFFFF);
+}
+.engine img:not(.packaged) { padding: 3px; }
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  outline: none;
+}
+
+.search input::placeholder { color: var(--muted); }
+.search input::-moz-search-clear-button { display: none; }
+
+.go {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(.8);
+  transition: opacity .18s var(--ease-soft), transform .18s var(--ease-soft);
+}
+
+.go svg { width: 18px; height: 18px; }
+
+.go:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.search:has(input:not(:placeholder-shown)) .go {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+/* ------------------------------------------------------------ recent links */
+
+/* At most five. Each link is one pill: the pill is the glass, its icon and
+   name sit directly on it (no second layer inside). */
+.frequent {
+  width: 100%;
+  margin-top: 22px;
+  animation: rise .9s .62s var(--ease-soft) both;
+}
+
+.sites {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.sites li { flex: 0 1 auto; min-width: 0; max-width: 144px; display: flex; }
+
+.sites a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 14px 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--glass);
+  backdrop-filter: blur(26px) saturate(1.5);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color .18s var(--ease-soft), border-color .18s var(--ease-soft);
+}
+
+.sites a:hover { background: var(--glass-hover); }
+
+.sites a:focus-visible {
+  background: var(--glass-hover);
+  border-color: var(--focus);
+  outline: none;
+}
+
+.sites img {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  -moz-context-properties: fill;
+  fill: currentColor;
+}
+
+.sites .name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------------------ corners */
+
+.corner {
+  position: fixed;
+  inset-block-end: 18px;
+  display: flex;
+  gap: 8px;
+}
+
+.corner.left { inset-inline-start: 18px; }
+
+.chip,
+.tune {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--glass);
+  backdrop-filter: blur(26px) saturate(1.5);
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color .15s var(--ease-soft), border-color .15s var(--ease-soft);
+}
+
+.chip svg,
+.tune svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.chip:hover,
+.tune:hover,
+.chip[aria-expanded="true"],
+.tune[aria-expanded="true"] {
+  background: var(--glass-hover);
+}
+
+.chip:focus-visible,
+.tune:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The open-task count rides on the button's corner: a small number, no pill of its own. */
+.count {
+  position: absolute;
+  inset-block-start: -5px;
+  inset-inline-end: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--dusk);
+  /* Ink on dusk: 5.6:1 (white on dusk would be under 3:1). */
+  color: #2B2118;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+:root[hune-theme="night"] .count { color: #0E0C11; }
+
+.tune {
+  position: fixed;
+  inset-block-end: 18px;
+  inset-inline-end: 18px;
+}
+
+/* ------------------------------------------------------------ drawers */
+
+.drawer,
+.tune-panel {
+  position: fixed;
+  inset-block-end: 68px;
+  width: 340px;
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(26px) saturate(1.3);
+  box-shadow: 0 24px 60px -18px var(--shadow);
+  animation: drawer .28s var(--ease-wind) both;
+}
+
+.drawer { inset-inline-start: 18px; }
+
+.tune-panel {
+  inset-inline-end: 18px;
+  width: 290px;
+}
+
+@keyframes drawer { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+
+.drawer h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.drawer h2:not(:first-child) { margin-top: 14px; }
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.card-head h2 { margin: 0; }
+
+.link {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.link:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+.card-empty {
+  margin: 8px 4px 2px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.task-add {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 12px;
+  margin-bottom: 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.task-add .plus {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background:
+    linear-gradient(var(--muted), var(--muted)) center / 100% 1.6px no-repeat,
+    linear-gradient(var(--muted), var(--muted)) center / 1.6px 100% no-repeat;
+}
+
+.task-add input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.task-add input::placeholder { color: var(--muted); }
+
+.task-add:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus); }
+
+.task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 8px;
+  border-radius: 12px;
+}
+
+.task:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+
+.tick {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.6px solid color-mix(in srgb, var(--muted) 70%, transparent);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color .15s var(--ease-soft), border-color .15s var(--ease-soft);
+}
+
+.tick:hover,
+.tick:focus-visible {
+  border-color: var(--focus);
+  outline: none;
+}
+
+.task.done .tick {
+  border-color: var(--dusk);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.4l2.6 2.4L13 6.4' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat,
+    var(--dusk);
+}
+
+.task-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.task.done .task-text {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+
+.task-remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background:
+    linear-gradient(45deg, transparent 46%, var(--muted) 46%, var(--muted) 54%, transparent 54%) center / 10px 10px no-repeat,
+    linear-gradient(-45deg, transparent 46%, var(--muted) 46%, var(--muted) 54%, transparent 54%) center / 10px 10px no-repeat;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.task:hover .task-remove,
+.task-remove:focus-visible { opacity: 1; }
+
+.task-remove:hover { background-color: color-mix(in srgb, var(--text) 8%, transparent); }
+
+/* ------------------------------------------------------------ settings */
+
+.tune-title {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tune-title:not(:first-child) { margin-top: 14px; }
+
+.wallpaper-link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--dusk) 60%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.wallpaper-link:hover { color: var(--text); }
+.wallpaper-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+
+/* The photographer, small, at the bottom centre of a photo. */
+.credit {
+  position: fixed;
+  inset-block-end: 18px;
+  inset-inline: 0;
+  width: fit-content;
+  max-width: calc(100% - 220px);
+  margin-inline: auto;
+  padding: 3px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: .85;
+  transition: opacity .15s var(--ease-soft);
+}
+
+.credit:hover,
+.credit:focus-visible { opacity: 1; color: var(--text); }
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--dusk);
+}
+
+/* A dark free colour gives the page the night ink, whose --dusk is violet:
+   in the day theme the boxes keep the day's sunset orange (RC2 test, shot 18). */
+:root[hune-ui="day"] .check input {
+  accent-color: #E0763A;
+}
+
+.city { padding-block: 4px 2px; padding-inline: 30px 4px; }
+
+.city input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.city input:focus { border-color: var(--focus); }
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------ small */
+
+@media (max-height: 640px) {
+  main { padding-top: 32px; }
+  .time { font-size: 72px; }
+  .search { margin-top: 24px; }
+}
+
+@media (max-width: 640px) {
+  .sites { flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+/* On a photo or the user's own picture the text sits on one glass layer: the
+   picture may be dark where the text is dark, or light where it is light. */
+:root[hune-background="custom"] .today,
+:root[hune-background="photos"] .today {
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--glass);
+  backdrop-filter: blur(26px) saturate(1.5);
+}

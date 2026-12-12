@@ -1,0 +1,240 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+// Zoom like a touchpad pinch (RC6, E1): Ctrl+wheel enlarges the page into
+// the point under the pointer, smoothly, without laying it out again (a
+// touchpad pinch does the same, Gecko handles it); "Zoom here" in the
+// page's context menu doubles it where the menu was opened. The work is
+// done in the page by HuneZoomChild. While a page is zoomed (pinch or
+// Ctrl +/-), the address field shows the level; a click on it, Escape or
+// Ctrl+0 goes back to 100 %. Nothing shows at 100 %, and the main menu has
+// no zoom row any more.
+
+import { noraComponent, NoraComponentBase } from "#features-chrome/utils/base";
+import { onCleanup } from "solid-js";
+import {
+  ACTOR_CHILD,
+  ACTOR_NAME,
+  ACTOR_PARENT,
+  INDICATOR_ID,
+  indicatorLabel,
+  MENU_ITEM_ID,
+  SCALE_EVENT,
+} from "./types.ts";
+import { tr } from "../hune-theme/locale.ts";
+
+const XHTML = "http://www.w3.org/1999/xhtml";
+/** The pill's fade (misc.css, "motion"). */
+const FADE_MS = 140;
+
+interface ZoomActor {
+  reset(): void;
+  here(): void;
+  full(zoom: number): void;
+}
+type ContentBrowser = XULElement & {
+  browsingContext?: {
+    currentWindowGlobal?: { getActor(name: string): ZoomActor } | null;
+  } | null;
+};
+
+interface TabsProgressListener {
+  onLocationChange(
+    browser: unknown,
+    progress: { isTopLevel: boolean },
+  ): void;
+}
+
+interface BrowserWindow {
+  gBrowser?: {
+    selectedBrowser: ContentBrowser;
+    tabContainer: EventTarget;
+    addTabsProgressListener(l: TabsProgressListener): void;
+    removeTabsProgressListener(l: TabsProgressListener): void;
+  };
+  ZoomManager?: { zoom: number };
+  FullZoom?: { reset(): void };
+}
+
+function registerActor(): void {
+  try {
+    ChromeUtils.registerWindowActor(ACTOR_NAME, {
+      parent: { esModuleURI: ACTOR_PARENT },
+      child: {
+        esModuleURI: ACTOR_CHILD,
+        events: {
+          wheel: { capture: true },
+          keydown: { capture: true },
+          contextmenu: { capture: true },
+          // After the page's own handlers: a page that takes the press
+          // (a map, a canvas) keeps it; otherwise a held press pans an
+          // enlarged page.
+          mousedown: { mozSystemGroup: true },
+          pageshow: {},
+        },
+      },
+      // Web pages need this since Firefox 154. The child only reports the
+      // zoom level; the parent only asks it to zoom or reset.
+      safeForUntrustedWebProcess: true,
+    });
+  } catch (e) {
+    if ((e as { name?: string }).name !== "NotSupportedError") {
+      console.error("[HuneZoom] actor", e);
+    }
+  }
+}
+
+function actorOf(browser: ContentBrowser | undefined): ZoomActor | null {
+  try {
+    return browser?.browsingContext?.currentWindowGlobal?.getActor(
+      ACTOR_NAME,
+    ) ?? null;
+  } catch (_) {
+    return null;
+  }
+}
+
+@noraComponent(import.meta.hot)
+export default class HuneZoom extends NoraComponentBase {
+  init(): void {
+    const win = globalThis as unknown as BrowserWindow & Window;
+    const doc = document;
+    registerActor();
+
+    const scales = new WeakMap<Element, number>();
+
+    // The level, at the end of the address field, beside its other icons.
+    const indicator = doc.createElementNS(XHTML, "button") as HTMLButtonElement;
+    indicator.id = INDICATOR_ID;
+    indicator.hidden = true;
+    indicator.setAttribute("type", "button");
+    const label = doc.createElementNS(XHTML, "span");
+    const resetMark = doc.createElementNS(XHTML, "span");
+    resetMark.className = "hune-zoom-reset";
+    indicator.append(label, resetMark);
+    const place = () => {
+      const box = doc.getElementById("page-action-buttons") ??
+        doc.getElementById("urlbar-input-container");
+      if (box && indicator.parentNode !== box) box.prepend(indicator);
+    };
+    place();
+
+    // RC17: the pill fades out before its box goes (misc.css, "motion");
+    // Gecko cannot hold a display change for a transition.
+    let leaving = 0;
+    const show = () => {
+      place();
+      const browser = win.gBrowser?.selectedBrowser;
+      const visual = browser ? scales.get(browser) ?? 1 : 1;
+      const text = indicatorLabel(visual, win.ZoomManager?.zoom ?? 1);
+      if (!text) {
+        if (indicator.hidden || leaving) return;
+        if (win.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          indicator.hidden = true;
+          return;
+        }
+        indicator.setAttribute("hune-leaving", "");
+        leaving = win.setTimeout(() => {
+          leaving = 0;
+          indicator.removeAttribute("hune-leaving");
+          indicator.hidden = true;
+        }, FADE_MS);
+        return;
+      }
+      if (leaving) {
+        win.clearTimeout(leaving);
+        leaving = 0;
+        indicator.removeAttribute("hune-leaving");
+      }
+      label.textContent = text;
+      const hint = tr("Back to 100 % (Escape)");
+      indicator.title = hint;
+      indicator.setAttribute("aria-label", `${text}. ${hint}`);
+      indicator.hidden = false;
+    };
+
+    const onScale = (e: Event) => {
+      const { scale, browser } = (e as CustomEvent).detail ?? {};
+      if (!browser) return;
+      scales.set(browser, scale);
+      show();
+    };
+    const reset = () => {
+      actorOf(win.gBrowser?.selectedBrowser)?.reset();
+      if ((win.ZoomManager?.zoom ?? 1) !== 1) win.FullZoom?.reset();
+    };
+    const onClick = (e: MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      reset();
+    };
+    // The field takes the pointer before its buttons: no edit starts
+    // under the click.
+    const onDown = (e: MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const progress: TabsProgressListener = {
+      onLocationChange: (_browser, p) => {
+        if (p.isTopLevel) show();
+      },
+    };
+    // The page decides between the visual zoom and the window's zoom by the
+    // window's level: it is told each time that level changes.
+    const onFullZoom = () => {
+      show();
+      actorOf(win.gBrowser?.selectedBrowser)?.full(win.ZoomManager?.zoom ?? 1);
+    };
+    win.addEventListener(SCALE_EVENT, onScale);
+    win.addEventListener("FullZoomChange", onFullZoom);
+    win.gBrowser?.tabContainer.addEventListener("TabSelect", onFullZoom);
+    win.gBrowser?.addTabsProgressListener(progress);
+    indicator.addEventListener("click", onClick);
+    indicator.addEventListener("mousedown", onDown);
+    win.addEventListener("aftercustomization", show);
+
+    // "Zoom here" in the page's context menu: twice the level, centred on
+    // where the menu was opened.
+    const menu = doc.getElementById("contentAreaContextMenu");
+    const item = doc.createXULElement("menuitem");
+    item.id = MENU_ITEM_ID;
+    item.setAttribute("label", tr("Zoom here"));
+    item.addEventListener("command", () => {
+      actorOf(win.gBrowser?.selectedBrowser)?.here();
+    });
+    const anchor = doc.getElementById("context-sep-selectall") ??
+      doc.getElementById("inspect-separator");
+    if (anchor) anchor.before(item);
+    else menu?.append(item);
+    // Only on the page itself: not on a link, an image, a field or a
+    // selection, whose menus are long enough.
+    const onShowing = (e: Event) => {
+      if (e.target !== menu) return;
+      const ctx = (win as unknown as {
+        gContextMenu?: {
+          onLink?: boolean;
+          onImage?: boolean;
+          onVideo?: boolean;
+          onTextInput?: boolean;
+          isContentSelected?: boolean;
+        };
+      }).gContextMenu;
+      item.hidden = !!(ctx?.onLink || ctx?.onImage || ctx?.onVideo ||
+        ctx?.onTextInput || ctx?.isContentSelected);
+    };
+    menu?.addEventListener("popupshowing", onShowing);
+
+    onCleanup(() => {
+      win.removeEventListener(SCALE_EVENT, onScale);
+      win.removeEventListener("FullZoomChange", onFullZoom);
+      win.gBrowser?.tabContainer.removeEventListener("TabSelect", onFullZoom);
+      win.gBrowser?.removeTabsProgressListener(progress);
+      win.removeEventListener("aftercustomization", show);
+      menu?.removeEventListener("popupshowing", onShowing);
+      if (leaving) win.clearTimeout(leaving);
+      item.remove();
+      indicator.remove();
+    });
+  }
+}

@@ -1,0 +1,522 @@
+/* Hune browser chrome theme, panels and menus: Firefox's panels, popups, the main menu.
+ * Part of hune.css (see its header), split by area in the redesign's T0
+ * (design/refonte/PLAN.md, "Files each task owns"). Moved as it was. */
+
+/* ------------------------------------------------------------ panels and menus */
+
+:root[hune-theme] menupopup,
+:root[hune-theme] panel {
+  --panel-background: var(--hune-popup) !important;
+  --panel-color: var(--hune-text) !important;
+  --panel-border-color: var(--hune-popup-line) !important;
+  --panel-border-radius: var(--hune-r-tile) !important;
+  --panel-shadow: 0 12px 40px -10px var(--hune-card-shadow) !important;
+}
+
+:root[hune-theme] menupopup > menuitem,
+:root[hune-theme] menupopup > menu {
+  border-radius: 8px !important;
+}
+
+/* ---- Menu rows, hover and active (v0.9 P2, CA-26; P5 leaves this block
+   alone). A row under the pointer is filled with the ink over the menu's
+   own surface, so it follows a tinted surface too: 10 % (1.21:1 by day,
+   1.29:1 at night on the plain surface), 14 % while pressed. */
+:root[hune-theme] :is(menupopup, panel) {
+  --hune-menu-hover: color-mix(in srgb, var(--hune-text) 10%, var(--hune-panel));
+  --hune-menu-press: color-mix(in srgb, var(--hune-text) 14%, var(--hune-panel));
+  --panel-item-hover-bgcolor: var(--hune-menu-hover) !important;
+  --panel-item-active-bgcolor: var(--hune-menu-press) !important;
+}
+
+:root[hune-theme] menupopup > :is(menuitem, menu)[_moz-menuactive] {
+  background-color: var(--hune-menu-hover) !important;
+  color: var(--hune-text) !important;
+}
+
+:root[hune-theme] menupopup > :is(menuitem, menu)[_moz-menuactive]:active {
+  background-color: var(--hune-menu-press) !important;
+}
+/* ---- end of P2's block */
+
+:root[hune-theme] .urlbarView {
+  border-radius: 0 0 var(--hune-r-tile) var(--hune-r-tile) !important;
+}
+
+:root[hune-theme] .urlbarView-row[selected] {
+  /* Firefox paints the selected row with the system selection colour
+     (blue on Linux); Hune keeps its own. */
+  background-color: transparent !important;
+  color: var(--hune-text) !important;
+}
+
+:root[hune-theme] .urlbarView-row[selected] :is(.urlbarView-url, .urlbarView-title-separator, .urlbarView-action) {
+  color: var(--hune-muted) !important;
+}
+
+:root[hune-theme] .urlbarView-row[selected] > .urlbarView-row-inner {
+  background-color: var(--hune-press) !important;
+  color: var(--hune-text) !important;
+  /* RC15 (F1): rounded like the rows of every other Hune menu. */
+  border-radius: var(--r-sm) !important;
+}
+
+/* ------------------------------------------------------------ popups, forced */
+
+/* Popups carry their own colour scheme ("light dark") and draw their
+   content part with system colours: set both from the Hune theme so a
+   manual night (or day) choice reaches the menus too. */
+:root[hune-theme="day"] :is(panel, menupopup, tooltip) {
+  color-scheme: light !important;
+}
+
+:root[hune-theme="night"] :is(panel, menupopup, tooltip) {
+  color-scheme: dark !important;
+}
+
+:root[hune-theme] :is(panel, menupopup)::part(content) {
+  background-color: var(--hune-popup) !important;
+  color: var(--hune-text) !important;
+  border-color: var(--hune-popup-line) !important;
+  border-radius: var(--hune-r-tile) !important;
+}
+
+:root[hune-theme] menupopup::part(content) {
+  border-radius: var(--hune-r-control) !important;
+  padding: 4px !important;
+}
+
+:root[hune-theme] tooltip {
+  background-color: var(--hune-popup) !important;
+  color: var(--hune-text) !important;
+  border-color: var(--hune-popup-line) !important;
+  border-radius: 8px !important;
+}
+
+/* Popup windows are drawn opaque: a translucent popup shows white on
+   systems without a compositor. */
+:root[hune-theme] :is(panel, menupopup) panelview,
+:root[hune-theme] :is(panel, menupopup) panelmultiview {
+  background-color: var(--hune-popup) !important;
+}
+
+/* ---- Main menu (design/refonte/04-main-menu.html, T3). hune-theme/appmenu.ts
+   puts the entries it keeps in order; everything else in the menu is hidden,
+   Firefox's Help submenu included. ---- */
+#appMenu-mainView > .panel-subview-body[hune-ordered] > :not(#hune-appmenu-update, #appMenu-new-tab-button2, #appMenu-new-window-button2, #appMenu-new-private-window-button2, #hune-appmenu-history, #hune-appmenu-bookmarks, #hune-appmenu-downloads, #hune-appmenu-passwords, #hune-appmenu-extensions, #appMenu-find-button2, #appMenu-print-button2, #appMenu-more-button2, #hune-appmenu-theme, #hune-appmenu-memory, #hune-appmenu-settings, #hune-appmenu-help, #appMenu-quit-button2, [id^="hune-appmenu-sep-"]) {
+  display: none !important;
+}
+
+:root[hune-theme] #appMenu-mainView,
+:root[hune-theme] #hune-appmenu-historyView {
+  --panel-padding: 6px;
+  min-width: 300px;
+  font: 400 var(--t-ui)/var(--l-ui) var(--font-sans);
+  color: var(--text);
+}
+
+:root[hune-theme] :is(#appMenu-mainView, #hune-appmenu-historyView) .subviewbutton {
+  min-height: var(--h-item);
+  margin: 0;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: var(--t-ui);
+  gap: 10px;
+}
+
+:root[hune-theme] :is(#appMenu-mainView, #hune-appmenu-historyView) .subviewbutton:not([disabled]):hover,
+:root[hune-theme] :is(#appMenu-mainView, #hune-appmenu-historyView) .subviewbutton:not([disabled])[_moz-menuactive] {
+  background-color: var(--hune-menu-hover);
+  color: var(--text);
+}
+
+:root[hune-theme] :is(#appMenu-mainView, #hune-appmenu-historyView) .subviewbutton:not([disabled]):hover:active {
+  background-color: var(--hune-menu-press);
+}
+
+:root[hune-theme] :is(#appMenu-mainView, #hune-appmenu-historyView) .subviewbutton[disabled] {
+  opacity: .45;
+}
+
+/* Icons: Hune's own, drawn with a mask in the icon colour. */
+:root[hune-theme] #appMenu-mainView > .panel-subview-body > .subviewbutton > .toolbarbutton-icon {
+  display: none;
+}
+
+:root[hune-theme] #appMenu-mainView > .panel-subview-body > .subviewbutton[id]:not(#hune-appmenu-update)::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: var(--icon);
+  mask: var(--hune-mi, none) center / 16px no-repeat;
+}
+
+/* Shortcuts and the memory figure: mono, muted, at the right. */
+:root[hune-theme] :is(#appMenu-mainView, #hune-appmenu-historyView) .subviewbutton[shortcut]::after {
+  content: attr(shortcut);
+  margin-inline-start: auto;
+  color: var(--muted);
+  font: 500 var(--t-xs)/var(--l-xs) var(--font-mono);
+  letter-spacing: .02em;
+}
+
+#hune-appmenu-memory[shortcut]::after {
+  font-size: var(--t-sm);
+}
+
+:root[hune-theme] :is(#appMenu-mainView, #hune-appmenu-historyView) .toolbarbutton-text {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  text-align: start;
+}
+
+/* Submenu arrow. */
+:root[hune-theme] #appMenu-mainView .subviewbutton-nav::after {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-inline-start: auto;
+  background: var(--muted);
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%203.5L10.5%208%206%2012.5'/%3E%3C/svg%3E") center / 14px no-repeat;
+  list-style-image: none;
+}
+
+:root[hune-theme] #appMenu-mainView .subviewbutton-nav[dir="rtl"]::after,
+:root[hune-theme] #appMenu-mainView .subviewbutton-nav:-moz-locale-dir(rtl)::after {
+  transform: scaleX(-1);
+}
+
+:root[hune-theme] :is(#appMenu-mainView, #hune-appmenu-historyView) toolbarseparator {
+  margin: 6px 10px;
+  padding: 0;
+  border: 0;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Zoom row: the label, then minus, value, plus and full screen. */
+:root[hune-theme] #appMenu-zoom-controls {
+  min-height: 36px;
+  padding-block: 2px;
+  padding-inline: 10px 4px;
+  gap: 4px;
+  align-items: center;
+}
+
+:root[hune-theme] #appMenu-zoom-controls .toolbarbutton-1,
+:root[hune-theme] #appMenu-zoom-controls .subviewbutton {
+  min-height: var(--h-xs);
+  min-width: var(--h-xs);
+  margin: 0;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+}
+
+:root[hune-theme] #appMenu-zoomReset-button2 {
+  min-width: 48px;
+  font: 500 var(--t-sm)/1 var(--font-mono);
+  color: var(--text-2);
+}
+
+/* Theme row: the label, then three icons (system, day, night). */
+:root[hune-theme] .hune-appmenu-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding-block: 2px;
+  padding-inline: 10px 4px;
+}
+
+:root[hune-theme] .hune-appmenu-row-label {
+  flex: 1;
+  margin: 0;
+  color: var(--text);
+}
+
+:root[hune-theme] #hune-appmenu-theme::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 4px;
+  background: var(--icon);
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M8%202a6%206%200%201%200%200%2012c.9%200%201.3-.6%201.3-1.2%200-.8-.6-1-.6-1.8%200-.6.5-1%201.1-1H11a3%203%200%200%200%203-3C14%204.3%2011.3%202%208%202z'/%3E%3Cpath%20d='M5%207.5h.01M7%204.8h.01M10.2%205.2h.01'/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+
+:root[hune-theme] .hune-theme-seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--r-control);
+  background: var(--hover);
+}
+
+:root[hune-theme] .hune-theme-opt {
+  width: 32px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border-radius: 9px;
+  appearance: none;
+  justify-content: center;
+  align-items: center;
+}
+
+:root[hune-theme] .hune-theme-opt > .toolbarbutton-icon,
+:root[hune-theme] .hune-theme-opt > .toolbarbutton-text {
+  display: none;
+}
+
+:root[hune-theme] .hune-theme-opt::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: var(--text-2);
+  mask: var(--hune-mi, none) center / 14px no-repeat;
+}
+
+:root[hune-theme] .hune-theme-opt:hover {
+  background: var(--hover);
+}
+
+:root[hune-theme] .hune-theme-opt[checked] {
+  background: var(--page);
+  box-shadow: var(--shadow-1);
+}
+
+:root[hune-theme] .hune-theme-opt[checked]::before {
+  background: var(--text);
+}
+
+:root[hune-theme="night"] .hune-theme-opt[checked] {
+  background: rgba(243, 234, 223, .16);
+  box-shadow: none;
+}
+
+:root[hune-theme] .hune-theme-opt:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* History submenu. */
+:root[hune-theme] .hune-appmenu-head {
+  margin: 0;
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+
+:root[hune-theme] #hune-appmenu-historyView .subviewbutton .toolbarbutton-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Firefox adds its own header (back arrow and title) to a sub-view it shows;
+   the view draws one itself, a single header with a back button.
+   RC14 (U6, Thomas: a rule still sat at the very top, above "History"):
+   with its header Firefox puts a separator, a child of the view beside the
+   header (PanelMultiView's ensureHeaderSeparator). It goes with it; the
+   view's own separators are in its body, between its groups. */
+:root[hune-theme] #hune-appmenu-historyView > :is(.panel-header, toolbarseparator) {
+  display: none;
+}
+
+/* RC13, C5: the pages list scrolls, "Show all history" stays under it, and
+   no rule or gap sits above the first line or under the last. */
+:root[hune-theme] #hune-appmenu-historyView > .panel-subview-body {
+  padding-bottom: 0;
+  /* Firefox takes it away under the (hidden) separator: the back row keeps
+     the room the main menu's first row has. */
+  padding-top: var(--panel-subview-body-padding-block);
+}
+/* RC17 (shot 80: the list stopped 58 px above the footer): Firefox gives the
+   submenu the main menu's height, so the list takes all the room left down
+   to "Show all history" (three rows at least), and hune-theme/appmenu.ts
+   sizes its rows so that room holds whole ones (--hune-recent-row). */
+:root[hune-theme] .hune-appmenu-recent {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: calc(var(--h-item) * 3);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+:root[hune-theme] #hune-appmenu-historyView .hune-appmenu-page .toolbarbutton-icon {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 3px;
+}
+:root[hune-theme] #hune-appmenu-historyView .hune-appmenu-page {
+  flex: none;
+  min-height: var(--hune-recent-row, var(--h-item));
+}
+:root[hune-theme] #hune-appmenu-historyView > .hune-appmenu-footer {
+  flex: none;
+  padding: 6px var(--panel-padding);
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+:root[hune-theme] .hune-appmenu-back {
+  font-weight: 600;
+}
+
+:root[hune-theme] .hune-appmenu-back::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: var(--icon);
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M13%208H3M7%204L3%208l4%204'/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+
+/* Icon variables of the entries. */
+#appMenu-new-tab-button2 {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M8%203v10M3%208h10'/%3E%3C/svg%3E");
+}
+
+#appMenu-new-window-button2 {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='2'%20y='3'%20width='12'%20height='10'%20rx='2'/%3E%3Cpath%20d='M2%206h12'/%3E%3C/svg%3E");
+}
+
+#appMenu-new-private-window-button2 {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M2%208s2.2-4%206-4%206%204%206%204-2.2%204-6%204-6-4-6-4z'/%3E%3Ccircle%20cx='8'%20cy='8'%20r='1.8'/%3E%3Cpath%20d='M3%2013L13%203'/%3E%3C/svg%3E");
+}
+
+#hune-appmenu-history {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='8'%20cy='8'%20r='6'/%3E%3Cpath%20d='M8%204.5V8l2.5%201.5'/%3E%3C/svg%3E");
+}
+
+#hune-appmenu-bookmarks {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M4%202.5h8v11L8%2010.5l-4%203z'/%3E%3C/svg%3E");
+}
+
+#hune-appmenu-downloads {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M8%202.5v8M4.5%207L8%2010.5%2011.5%207M3%2013.5h10'/%3E%3C/svg%3E");
+}
+
+#hune-appmenu-passwords {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='5.5'%20cy='10.5'%20r='3'/%3E%3Cpath%20d='M7.6%208.4l5.9-5.9M11%205l2%202'/%3E%3C/svg%3E");
+}
+
+#hune-appmenu-extensions {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M3%205.5h3V4a1.5%201.5%200%200%201%203%200v1.5h3v3h-1.5a1.5%201.5%200%200%200%200%203H12v2.5H3z'/%3E%3C/svg%3E");
+}
+
+#appMenu-find-button2 {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='7'%20cy='7'%20r='4.5'/%3E%3Cpath%20d='M10.5%2010.5L14%2014'/%3E%3C/svg%3E");
+}
+
+#appMenu-print-button2 {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M4.5%206V2.5h7V6'/%3E%3Crect%20x='2.5'%20y='6'%20width='11'%20height='5.5'%20rx='1.5'/%3E%3Cpath%20d='M4.5%209.5h7v4h-7z'/%3E%3C/svg%3E");
+}
+
+#appMenu-more-button2 {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M3.5%208h.01M8%208h.01M12.5%208h.01'%20stroke-width='2.4'/%3E%3C/svg%3E");
+}
+
+#hune-appmenu-memory {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='4'%20y='4'%20width='8'%20height='8'%20rx='1.5'/%3E%3Cpath%20d='M6.5%201.5V4M9.5%201.5V4M6.5%2012v2.5M9.5%2012v2.5M1.5%206.5H4M1.5%209.5H4M12%206.5h2.5M12%209.5h2.5'/%3E%3C/svg%3E");
+}
+
+#hune-appmenu-settings {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M2.5%204.5h6M11.5%204.5h2M2.5%2011.5h2M7.5%2011.5h6'/%3E%3Ccircle%20cx='10'%20cy='4.5'%20r='1.5'/%3E%3Ccircle%20cx='6'%20cy='11.5'%20r='1.5'/%3E%3C/svg%3E");
+}
+
+#hune-appmenu-help {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='8'%20cy='8'%20r='6'/%3E%3Cpath%20d='M6.3%206.3a1.8%201.8%200%201%201%202.5%201.7c-.5.2-.8.6-.8%201.1v.3M8%2011.3h.01'/%3E%3C/svg%3E");
+}
+
+#appMenu-zoom-controls {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='7'%20cy='7'%20r='4.5'/%3E%3Cpath%20d='M10.5%2010.5L14%2014M5%207h4M7%205v4'/%3E%3C/svg%3E");
+}
+
+#appMenu-quit-button2 {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M8%202v5.5'/%3E%3Cpath%20d='M4.6%204.2a5%205%200%201%200%206.8%200'/%3E%3C/svg%3E");
+}
+
+
+.hune-theme-opt[data-mode="system"] {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='2'%20y='2.5'%20width='12'%20height='8.5'%20rx='1.5'/%3E%3Cpath%20d='M6%2014h4M8%2011v3'/%3E%3C/svg%3E");
+}
+
+.hune-theme-opt[data-mode="day"] {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='8'%20cy='8'%20r='3'/%3E%3Cpath%20d='M8%201.5V3M8%2013v1.5M1.5%208H3M13%208h1.5M3.4%203.4l1%201M11.6%2011.6l1%201M3.4%2012.6l1-1M11.6%204.4l1-1'/%3E%3C/svg%3E");
+}
+
+.hune-theme-opt[data-mode="night"] {
+  --hune-mi: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='black'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M13%209.5A5.5%205.5%200%200%201%206.5%203a5.5%205.5%200%201%200%206.5%206.5z'/%3E%3C/svg%3E");
+}
+
+/* An update downloaded and checked (hune/chrome/modules/HuneUpdate.sys.mjs):
+   a dot on the menu button, the first entry of the menu in the detail tint. */
+#PanelUI-menu-button[hune-update] > .toolbarbutton-badge-stack {
+  position: relative;
+}
+
+#PanelUI-menu-button[hune-update] > .toolbarbutton-badge-stack::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hune-dusk);
+  pointer-events: none;
+}
+
+#hune-appmenu-update {
+  color: var(--hune-dusk) !important;
+  font-weight: 600;
+}
+
+#hune-appmenu-update[hidden] {
+  display: none !important;
+}
+
+/* agent G1 (RC6, B3): the panel menu's "Layout" submenu (layout.ts) keeps
+   the panel menu's compact rhythm (sidebar.css, "sidebar menus"). */
+#hune-layout-sub-popup {
+  min-width: 0 !important;
+  max-width: 280px;
+}
+
+#hune-layout-sub-popup > menuitem {
+  min-height: var(--hune-menu-row) !important;
+  padding-block: 0 !important;
+  padding-inline: var(--s-2) var(--s-3) !important;
+  font-size: var(--t-ui) !important;
+}
+
+#hune-layout-sub-popup > menuseparator {
+  margin: var(--s-1) var(--s-2) !important;
+  padding: 0 !important;
+}
+
+#hune-layout-sub-popup > .hune-layout-head {
+  min-height: var(--hune-menu-head) !important;
+  padding-block: var(--s-1) 0 !important;
+  padding-inline: var(--s-2) !important;
+  color: var(--hune-muted) !important;
+  font-size: var(--t-xs, 11px) !important;
+  font-weight: 600 !important;
+  letter-spacing: .04em;
+  background: none !important;
+  opacity: 1 !important;
+}
+
+#hune-layout-sub-popup > .hune-layout-head > :is(.menu-icon, .menu-accel) {
+  display: none !important;
+}
+
+#hune-layout-sub-popup > [hidden] {
+  display: none !important;
+}

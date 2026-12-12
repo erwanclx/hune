@@ -1,0 +1,881 @@
+# Hune release (gecko/docs/releases.md, "How a release is made" and "How
+# to ship 1.0.1").
+#
+# A real release runs only when a tag v* is pushed (`deno task release
+# patch --yes` does it, gecko/hune/release-cut.ts). Never on a schedule or
+# on ordinary pushes.
+#
+#   guard    (Linux, a minute) fails early and clearly: the public key is
+#            still NONE-YET, the tag is not hune/version.json's version, the
+#            commit is not on the default branch or a release/* branch, or a
+#            check on the commit failed or is still running. Works out the
+#            previous release, the first rollout share (100 for a security
+#            release) and the release notes (CHANGELOG.md's section of the
+#            version, else the commit subjects).
+#   build    (Windows, read-only token, no secret of the release) checks,
+#            package, per-file set, installer (signed by SignPath when
+#            vars.HUNE_SIGNPATH is "on"), smoke tests, the manifest's body
+#            (not signed), SHA256SUMS, and the notes with a plain warning
+#            when the installer is not code-signed.
+#   draft    (Linux, may write releases) the draft GitHub release with the
+#            notes, the installer, the zip, the per-file list, SHA256SUMS.
+#   release  (Windows, environment "release": waits for a reviewer, who
+#            tests the draft first) signs the manifest, runs the update test
+#            from the previous release with it, copies the update server's
+#            tree to the R2 bucket behind dl.hunebrowser.app (files first,
+#            installers under releases/<version>/), publishes the GitHub
+#            release, then writes updates/hune-release.json last. The
+#            release key is used nowhere else.
+#   verify   (Linux, no secret) proves the release from the outside:
+#            downloads https://dl.hunebrowser.app/updates/hune-release.json,
+#            checks the signature with the committed public key, the
+#            version, the rollout share, every file's size and SHA-256, every
+#            files/<sha256>.gz of the per-file list and SHA256SUMS
+#            (gecko/hune/release-verify.ts). Red here means installs may not
+#            get the update: see "Rollback" in the job summary.
+#   site     (Linux) opens a pull request on the site branch with the
+#            release added to the site's release notes.
+#
+# Dry run (`gh workflow run release.yml --ref <branch>`, or the "Run
+# workflow" button): any branch, no tag, no approval, no secret. Builds and
+# checks the same package and installer, signs the manifest with a
+# throwaway key, copies everything into a local bucket under
+# ci-selftest/<run id>/ and verifies it there with the same script as the
+# verify job. Nothing reaches GitHub releases, R2 or the site.
+#
+# Secrets of the environment "release" (gh secret set <name> --env release):
+# HUNE_RELEASE_KEY, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
+# Repository secret SIGNPATH_API_TOKEN when SignPath is on. Variables:
+# HUNE_SIGNPATH ("on" to sign), SIGNPATH_*, R2_BUCKET (default hune-dl),
+# HUNE_R2 ("off" publishes on GitHub only: no R2 keys needed, nothing is
+# uploaded to dl.hunebrowser.app, so installs do not see the release; any
+# other value, or unset, keeps the upload and requires the R2 secrets).
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (the only kind a dispatch can do: a real release starts from a tag)"
+        type: boolean
+        default: true
+
+permissions: {}
+
+# Real releases queue one after the other; a dry run never waits behind
+# one waiting for approval.
+concurrency:
+  group: release${{ github.event_name == 'workflow_dispatch' && '-dry-run' || '' }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    outputs:
+      version: ${{ steps.facts.outputs.version }}
+      previous: ${{ steps.facts.outputs.previous }}
+      rollout: ${{ steps.facts.outputs.rollout }}
+      dry_run: ${{ steps.mode.outputs.dry_run }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: gecko
+    steps:
+      - name: Real release or dry run
+        id: mode
+        working-directory: .
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_INPUT: ${{ inputs.dry_run }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$DRY_INPUT" != "true" ]; then
+              echo "::error::A real release starts from a tag (deno task release <version> --yes), never from the Run workflow button."
+              exit 1
+            fi
+            echo "dry_run=true" >> "$GITHUB_OUTPUT"
+            echo "### Dry run: nothing is published" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: gecko
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.x
+
+      # The private key is a secret of the environment "release": only the
+      # release job, after approval, can read it (and checks it is there).
+      - name: Release public key committed
+        run: |
+          if grep -q NONE-YET hune/release-public-key.txt; then
+            echo "::error::gecko/hune/release-public-key.txt is still NONE-YET: builds would carry no key and never update."
+            exit 1
+          fi
+
+      - name: Tag is hune/version.json's version
+        if: ${{ steps.mode.outputs.dry_run != 'true' }}
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          built="$(jq -r .version hune/version.json)"
+          if [ "$TAG" != "v$built" ]; then
+            echo "::error::Tag $TAG, but gecko/hune/version.json says $built: the build would offer this release again at every launch."
+            exit 1
+          fi
+
+      - name: Commit is on the default branch or a release branch
+        if: ${{ steps.mode.outputs.dry_run != 'true' }}
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          branches="$(git branch -r --contains "$GITHUB_SHA" --format='%(refname:short)')"
+          echo "$branches"
+          if ! grep -qxE "origin/($DEFAULT_BRANCH|release/.+)" <<<"$branches"; then
+            echo "::error::$GITHUB_SHA is not on $DEFAULT_BRANCH nor on a release/* branch."
+            exit 1
+          fi
+
+      - name: Checks on the commit are green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ steps.mode.outputs.dry_run }}
+        run: |
+          suite="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .check_suite_id)"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
+            --jq ".check_runs[] | select(.check_suite.id != $suite) | [.name, .status, (.conclusion // \"-\")] | @tsv" > "$RUNNER_TEMP/runs.tsv"
+          cat "$RUNNER_TEMP/runs.tsv"
+          if [ ! -s "$RUNNER_TEMP/runs.tsv" ]; then
+            echo "::notice::No check ran on this commit; the build job runs check.ts and test:host itself."
+          fi
+          bad="$(awk -F'\t' '$2 != "completed" || ($3 != "success" && $3 != "skipped" && $3 != "neutral")' "$RUNNER_TEMP/runs.tsv")"
+          if [ -n "$bad" ]; then
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "::warning::Checks on $GITHUB_SHA are failed or still running (a real release would stop here):"
+              echo "$bad"
+              exit 0
+            fi
+            echo "::error::Checks on $GITHUB_SHA are failed or still running; fix or wait, then re-run this workflow:"
+            echo "$bad"
+            exit 1
+          fi
+
+      - name: Previous release, rollout and notes
+        id: facts
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ steps.mode.outputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            version="$(jq -r .version hune/version.json)"
+            : > "$RUNNER_TEMP/tag-message.txt"
+          else
+            version="${TAG#v}"
+            # The tag's message (an annotated tag) may hold "rollout: <0-100>"
+            # and "security: true".
+            git fetch --force --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+            git tag -l --format='%(contents)' "$TAG" > "$RUNNER_TEMP/tag-message.txt"
+          fi
+          # What people run now: the latest published release (not a tag
+          # whose release never went out). "-": the first release.
+          previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 \
+            --json tagName --jq '.[0].tagName // "-"')"
+          if [ "$DRY_RUN" != "true" ] && [ "$previous" = "$TAG" ]; then
+            echo "::error::$TAG is already published."; exit 1
+          fi
+          if [ "$previous" != "-" ] && ! git rev-parse -q --verify "refs/tags/$previous" >/dev/null; then
+            echo "::error::The latest release $previous has no tag here."; exit 1
+          fi
+          # A security release (a security: commit since $previous, a line
+          # "security: true" in the tag message, or a new Firefox runtime)
+          # starts at 100; its reasons are printed on stderr.
+          rollout="$(deno run -A hune/release.ts initial-rollout "$version" "$RUNNER_TEMP/tag-message.txt" "$previous" "$GITHUB_SHA")"
+          # CHANGELOG.md's section (written by deno task release, maybe
+          # reworded by hand), else the commit subjects.
+          if ! deno run -A hune/release-cut.ts notes "$version" > "$RUNNER_TEMP/notes.md"; then
+            deno run -A hune/notes.ts markdown "$previous" "$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
+          fi
+          {
+            echo "version=$version"
+            echo "previous=$previous"
+            echo "rollout=$rollout"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Hune $version"
+            echo "Previous release: $previous. First rollout: $rollout %."
+            echo
+            cat "$RUNNER_TEMP/notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-notes
+          # The tag message too: its "note:" lines become the signed notes
+          # of the update card (release.ts sign --notes).
+          path: |
+            ${{ runner.temp }}/notes.md
+            ${{ runner.temp }}/tag-message.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  build:
+    needs: guard
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+      PREVIOUS: ${{ needs.guard.outputs.previous }}
+      ROLLOUT: ${{ needs.guard.outputs.rollout }}
+      SIGNPATH: ${{ vars.HUNE_SIGNPATH }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: gecko
+    steps:
+      # Defender's real-time scan only slows the cache, the UI build and the
+      # installer's packing; it is back on before the smoke tests.
+      - name: Defender real-time scan off (build)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: .
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+
+      - name: Keep line endings as committed
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # .github: hune/release_workflow_test.ts (in check.ts) reads the
+          # workflows.
+          sparse-checkout: |
+            gecko
+            .github
+          persist-credentials: false
+
+      # The smoke tests guard the real browser folders (hune/qa-sandbox.ts).
+      - name: Keep the runner's own Firefox out of the real browser folders
+        continue-on-error: true
+        shell: pwsh
+        run: ./hune/ci/runner-folders.ps1 -Prepare
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.x
+          cache: true
+          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      - name: Cache Firefox runtime and rcedit
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            gecko/_dist/hune-cache
+            gecko/_tools
+          key: hune-runtime-${{ hashFiles('gecko/floorp-runtime.lock.json') }}-rcedit-2.0.0
+
+      - name: Fetch rcedit
+        run: |
+          mkdir -p _tools
+          if [ ! -f _tools/rcedit-x64.exe ]; then
+            curl -fsSL -o _tools/rcedit-x64.exe \
+              https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe
+          fi
+
+      - name: Install UI dependencies
+        run: deno install
+
+      - name: Hune checks (format, lint, types, tests)
+        run: deno run -A hune/check.ts
+
+      - name: Host tests
+        run: deno task test:host
+
+      - name: Build UI and package
+        run: deno run -A hune/package.ts --target windows --rcedit "$(cygpath -w "$PWD/_tools/rcedit-x64.exe")"
+
+      # Before any smoke test runs Hune from the folder: the list must
+      # describe exactly what the zip holds.
+      - name: Per-file update set
+        run: deno run -A hune/release.ts files "$VERSION" _dist/hune-package/windows/Hune _dist/hune-updates > _dist/files-index.txt
+
+      - name: Fetch Inno Setup (builds the installer)
+        run: |
+          curl -fsSL -o _tools/innosetup-6.7.4.exe https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          echo "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  _tools/innosetup-6.7.4.exe" | sha256sum -c -
+          pwsh -NoProfile -Command "Start-Process -Wait -FilePath _tools/innosetup-6.7.4.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/NOICONS','/DIR=\"$(cygpath -w "$PWD/_tools/inno")\"'"
+          test -f _tools/inno/ISCC.exe
+
+      # The shipping packing (hune.iss: lzma2/ultra64, solid).
+      - name: Build installer
+        id: setup
+        run: |
+          deno run -A hune/installer.ts --iscc "$(cygpath -w "$PWD/_tools/inno/ISCC.exe")"
+          echo "exe=$(cat _dist/hune-package/installer-name.txt)" >> "$GITHUB_OUTPUT"
+
+      # Authenticode through SignPath (gecko/docs/releases.md, Signing), off
+      # until SignPath approves the project: set the repository variable
+      # HUNE_SIGNPATH to "on" with SIGNPATH_ORGANIZATION_ID,
+      # SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG and the secret
+      # SIGNPATH_API_TOKEN. Signing changes the bytes, so it comes before
+      # the smoke test, the manifest and SHA256SUMS.
+      - name: SignPath settings present
+        if: ${{ vars.HUNE_SIGNPATH == 'on' }}
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_POLICY_SLUG }}
+        run: |
+          if [ -z "$SIGNPATH_API_TOKEN" ] || [ -z "$ORG" ] || [ -z "$PROJECT" ] || [ -z "$POLICY" ]; then
+            echo "::error::HUNE_SIGNPATH is on but SIGNPATH_API_TOKEN or a SIGNPATH_* variable is missing."
+            exit 1
+          fi
+
+      - name: Unsigned installer for SignPath
+        id: unsigned
+        if: ${{ vars.HUNE_SIGNPATH == 'on' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-setup
+          path: gecko/_dist/hune-package/${{ steps.setup.outputs.exe }}
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign the installer (SignPath)
+        if: ${{ vars.HUNE_SIGNPATH == 'on' }}
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: gecko/_dist/signed
+
+      - name: Use the signed installer
+        if: ${{ vars.HUNE_SIGNPATH == 'on' }}
+        env:
+          EXE: ${{ steps.setup.outputs.exe }}
+        run: |
+          test -f "_dist/signed/$EXE"
+          pwsh -NoProfile -Command "if ((Get-AuthenticodeSignature '_dist/signed/$EXE').Status -ne 'Valid') { exit 1 }"
+          cp "_dist/signed/$EXE" "_dist/hune-package/$EXE"
+
+      - name: Defender real-time scan on again
+        continue-on-error: true
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $false
+
+      # Run once more 15 s later if it fails (the first-start flake of #49,
+      # seen in dry run 48991088063): a second failure stops the release.
+      - name: Smoke test
+        run: deno run -A hune/qa.ts step smoke "blocks daily use" --retry --out _dist/hune-qa -- deno run -A hune/smoke.ts --target windows --url about:blank
+
+      - name: Session smoke test
+        run: deno run -A hune/qa.ts step session-smoke "blocks daily use" --retry --out _dist/hune-qa -- deno run -A hune/session-smoke.ts --target windows
+
+      - name: No upstream names in the built package
+        run: deno run -A hune/strings.ts --check
+
+      - name: Installer smoke test
+        shell: pwsh
+        env:
+          EXE: ${{ steps.setup.outputs.exe }}
+        run: ./hune/installer/smoke.ps1 -Setup "_dist/hune-package/$env:EXE" -Packs "_dist/hune-package/packs"
+
+      # Not signed here: this job never sees the release key. The release
+      # job signs this body after approval (release.ts sign stamps seq).
+      - name: Manifest body
+        env:
+          EXE: ${{ steps.setup.outputs.exe }}
+        run: |
+          zip="_dist/hune-package/$(cat _dist/hune-package/package-name.txt)"
+          setup="_dist/hune-package/$EXE"
+          index="$(cat _dist/files-index.txt)"
+          # The installer is listed (signed SHA-256 for people who check);
+          # the browser downloads the zip, or from the update server only
+          # the changed files. The rollout share is signed with the rest.
+          mkdir -p _dist/manifest
+          deno run -A hune/release.ts manifest "$VERSION" --rollout "$ROLLOUT" "$zip" "$setup" "$index" > _dist/manifest/body.json
+          # The update server's tree: zip, list, files/<sha256>.gz; the
+          # signed manifest joins it in the release job.
+          cp "$zip" _dist/hune-updates/
+
+      # What people download from GitHub and from releases/<version>/: the
+      # installer, the zip, the per-file list and their SHA-256.
+      - name: Release assets and SHA256SUMS
+        env:
+          EXE: ${{ steps.setup.outputs.exe }}
+        run: |
+          mkdir -p _dist/assets
+          cp "_dist/hune-package/$EXE" "_dist/hune-package/$(cat _dist/hune-package/package-name.txt)" "$(cat _dist/files-index.txt)" _dist/assets/
+          (cd _dist/assets && sha256sum -- * > SHA256SUMS)
+          cat _dist/assets/SHA256SUMS
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-notes
+          path: gecko/_dist/notes
+
+      # The notes people read on GitHub: an unsigned installer is said
+      # plainly, with its SHA-256, before anything else.
+      - name: Notes (unsigned installer warning, checksums)
+        env:
+          EXE: ${{ steps.setup.outputs.exe }}
+        run: |
+          sha="$(sha256sum "_dist/assets/$EXE" | cut -d' ' -f1)"
+          {
+            if [ "$SIGNPATH" != "on" ]; then
+              echo "> [!WARNING]"
+              echo "> **This installer is not code-signed yet: Windows SmartScreen will warn; verify SHA-256.**"
+              echo "> SmartScreen shows \"Windows protected your PC\": *More info*, then *Run anyway*. Before that, check the file you downloaded:"
+              echo "> \`(Get-FileHash .\\$EXE).Hash\` in PowerShell must print \`$sha\` (in capitals; also in \`SHA256SUMS\`)."
+              echo
+            fi
+            cat _dist/notes/notes.md
+            echo
+            echo "### Checksums (SHA-256)"
+            echo
+            echo '```'
+            cat _dist/assets/SHA256SUMS
+            echo '```'
+          } > _dist/assets-notes.md
+          mv _dist/assets-notes.md _dist/notes/notes.md
+          cat _dist/notes/notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: smoke-tests
+          path: |
+            gecko/_dist/hune-smoke
+            gecko/_dist/hune-session-smoke
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Manifest body for the release job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: manifest-body
+          path: gecko/_dist/manifest/body.json
+          retention-days: 30
+          if-no-files-found: error
+
+      # What the release job copies to the bucket, as is.
+      - name: Update server files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hune-updates
+          path: gecko/_dist/hune-updates
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Release assets for the draft and the bucket
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-assets
+          path: |
+            gecko/_dist/assets
+            gecko/_dist/notes/notes.md
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+
+      # A light package (hune/package.ts PACKS_BY_DEFAULT or --packs): its
+      # optional packs, copied under packs/ before the manifest.
+      - name: Optional packs
+        if: ${{ hashFiles('gecko/_dist/hune-package/packs/*') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hune-packs
+          path: gecko/_dist/hune-package/packs
+          retention-days: 30
+          compression-level: 0
+
+  # The draft release, in its own small job: the Windows build above runs
+  # thousands of lines of build code with a read-only token.
+  draft:
+    needs: [guard, build]
+    if: ${{ needs.guard.outputs.dry_run != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the draft release
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-assets
+          path: rel
+
+      - name: Draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A re-run replaces its own draft; a published release is never
+          # touched. The signed manifest is added by the release job.
+          if draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$draft" != "true" ]; then
+              echo "::error::Release $TAG is already published."
+              exit 1
+            fi
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Hune $VERSION" --notes-file rel/notes/notes.md rel/assets/*
+
+  # After approval only (environment "release", which also allows only tags
+  # v* and the branches main and release/*): the release key and the R2
+  # keys are secrets of that environment, read by no other job.
+  release:
+    needs: [guard, build, draft]
+    if: ${{ needs.guard.outputs.dry_run != 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: write # the manifest on the draft, then publishes it
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+      PREVIOUS: ${{ needs.guard.outputs.previous }}
+      TAG: ${{ github.ref_name }}
+      R2_BUCKET: ${{ vars.R2_BUCKET || 'hune-dl' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: gecko
+    steps:
+      - name: Secrets of the environment present
+        working-directory: .
+        env:
+          HUNE_RELEASE_KEY: ${{ secrets.HUNE_RELEASE_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          HUNE_R2: ${{ vars.HUNE_R2 }}
+        run: |
+          if [ -z "$HUNE_RELEASE_KEY" ]; then
+            echo "::error::The environment \"release\" has no secret HUNE_RELEASE_KEY: nothing can be signed (gecko/docs/releases.md, Setup)."
+            exit 1
+          fi
+          if [ "$HUNE_R2" = "off" ]; then
+            echo "::warning::HUNE_R2 is off: this release goes to GitHub only, nothing is uploaded to dl.hunebrowser.app and installs will not offer it."
+            exit 0
+          fi
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
+            echo "::error::The environment \"release\" needs the secrets R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (gecko/docs/releases.md, Setup)."
+            exit 1
+          fi
+
+      - name: Keep line endings as committed
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: gecko
+          persist-credentials: false
+
+      # The smoke tests guard the real browser folders (hune/qa-sandbox.ts).
+      - name: Keep the runner's own Firefox out of the real browser folders
+        continue-on-error: true
+        shell: pwsh
+        run: ./hune/ci/runner-folders.ps1 -Prepare
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.x
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: hune-updates
+          path: gecko/_dist/hune-updates
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: manifest-body
+          path: gecko/_dist/manifest
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-assets
+          path: gecko/_dist/rel
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: hune-packs
+          path: gecko/_dist/packs
+
+      # The key is in this step's environment only. sign stamps seq (the
+      # signing time): browsers refuse a manifest signed before one seen.
+      - name: Sign the manifest
+        env:
+          HUNE_RELEASE_KEY: ${{ secrets.HUNE_RELEASE_KEY }}
+        run: |
+          deno run -A hune/release.ts sign _dist/manifest/body.json --notes _dist/notes/tag-message.txt > _dist/hune-updates/hune-release.json
+          deno run -A hune/release.ts verify _dist/hune-updates/hune-release.json "$(cat hune/release-public-key.txt)"
+          test "$(jq -r .version _dist/hune-updates/hune-release.json | tr -d '\r')" = "$VERSION"
+
+      # The previous release updates itself to this one from a local copy
+      # of the update server (hune/update-smoke.ts), with the manifest just
+      # signed: N-1 carries the release key and refuses anything else. Not
+      # for the first release, which has nothing before it.
+      - name: Previous release (N-1)
+        if: ${{ needs.guard.outputs.previous != '-' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous"
+          gh release download "$PREVIOUS" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*-windows-x86_64-portable.zip' --dir "$RUNNER_TEMP/previous"
+
+      - name: Unpack N-1
+        if: ${{ needs.guard.outputs.previous != '-' }}
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem "$env:RUNNER_TEMP/previous/*.zip" | Select-Object -First 1
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/n1" | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf $zip.FullName -C "$env:RUNNER_TEMP/n1"
+          if (-not (Test-Path "$env:RUNNER_TEMP/n1/Hune/hune.exe")) { exit 1 }
+
+      - name: Update test N-1 to N
+        if: ${{ needs.guard.outputs.previous != '-' }}
+        run: |
+          deno run -A hune/update-smoke.ts --old "$(cygpath -w "$RUNNER_TEMP/n1/Hune")" \
+            --tree _dist/hune-updates --version "$VERSION" --work "$(cygpath -w "$RUNNER_TEMP/u")"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: update-smoke
+          path: gecko/_dist/hune-update-smoke
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Signed manifest on the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" _dist/hune-updates/hune-release.json --repo "$GITHUB_REPOSITORY" --clobber
+
+      # Order (gecko/docs/releases.md): packs, files/, the list and the zip,
+      # the installers under releases/<version>/ first; the manifest last,
+      # so it never names a file not there yet (hune/release-upload.ts).
+      # files/ and packs/ are named by content: an object already there is
+      # the same bytes and is skipped.
+      - name: Files to R2
+        if: ${{ vars.HUNE_R2 != 'off' }}
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          packs=()
+          if [ -d _dist/packs/hune-packs ]; then packs=(--packs _dist/packs/hune-packs); fi
+          deno run -A hune/release-upload.ts --phase files --tree _dist/hune-updates --version "$VERSION" \
+            --assets _dist/rel/assets "${packs[@]}"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+      - name: Manifest to R2 (last)
+        if: ${{ vars.HUNE_R2 != 'off' }}
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: deno run -A hune/release-upload.ts --phase manifest --tree _dist/hune-updates --version "$VERSION"
+
+      - name: Rollback, if it comes to that
+        if: ${{ always() }}
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "### If Hune $VERSION is bad"
+            echo
+            echo "1. Stop the spread (installs that have not taken it stop there; a downloaded copy is removed):"
+            echo '   ```'
+            echo "   gh workflow run release-rollout.yml --repo $REPO --ref main -f version=$VERSION -f rollout=0"
+            echo '   ```'
+            echo "2. Then ship the fix as the next version (\`deno task release patch --yes\`), or republish $PREVIOUS's content as a new version: gecko/docs/releases.md, \"Rollback\"."
+            echo "   Hune never installs an older version, and tags cannot be deleted: rollback always goes forward."
+            echo "3. A release that failed before the manifest was written is invisible to installs: delete the draft (\`gh release delete $TAG --repo $REPO\`) and ship the next version."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The release as installs see it, from the outside, after publishing.
+  verify:
+    needs: [guard, release]
+    if: ${{ needs.guard.outputs.dry_run != 'true' && vars.HUNE_R2 != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+      ROLLOUT: ${{ needs.guard.outputs.rollout }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: gecko
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: gecko
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.x
+
+      - name: Served at dl.hunebrowser.app, signed, every file whole
+        run: |
+          deno run -A hune/release-verify.ts --base https://dl.hunebrowser.app/ \
+            --version "$VERSION" --rollout "$ROLLOUT" --wait 300
+
+  # A dry run's publishing half, with no secret and nowhere public: a
+  # throwaway key signs, a local folder stands for the bucket under
+  # ci-selftest/<run id>/, and the verify job's script checks it.
+  dry-run:
+    needs: [guard, build]
+    if: ${{ needs.guard.outputs.dry_run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+      ROLLOUT: ${{ needs.guard.outputs.rollout }}
+      PREFIX: ci-selftest/${{ github.run_id }}/
+    defaults:
+      run:
+        shell: bash
+        working-directory: gecko
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: gecko
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.x
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: hune-updates
+          path: gecko/_dist/hune-updates
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: manifest-body
+          path: gecko/_dist/manifest
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-assets
+          path: gecko/_dist/rel
+
+      - name: Sign with a throwaway key
+        id: key
+        run: |
+          deno run -A hune/release.ts keygen > "$RUNNER_TEMP/key.txt"
+          priv="$(awk '$1 == "private" {print $2}' "$RUNNER_TEMP/key.txt")"
+          echo "::add-mask::$priv"
+          echo "public=$(awk '$1 == "public" {print $2}' "$RUNNER_TEMP/key.txt")" >> "$GITHUB_OUTPUT"
+          HUNE_RELEASE_KEY="$priv" deno run -A hune/release.ts sign _dist/manifest/body.json > _dist/hune-updates/hune-release.json
+          rm "$RUNNER_TEMP/key.txt"
+
+      - name: What the real upload would run
+        env:
+          R2_BUCKET: ${{ vars.R2_BUCKET || 'hune-dl' }}
+        run: deno run -A hune/release-upload.ts --phase all --dry-run --tree _dist/hune-updates --version "$VERSION" --assets _dist/rel/assets | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Copy to a local bucket under the self-test prefix
+        run: deno run -A hune/release-upload.ts --phase all --to-dir _dist/bucket --prefix "$PREFIX" --tree _dist/hune-updates --version "$VERSION" --assets _dist/rel/assets
+
+      - name: Verify it as the verify job does
+        env:
+          KEY: ${{ steps.key.outputs.public }}
+        run: |
+          deno run -A hune/release-verify.ts --serve-dir _dist/bucket --prefix "$PREFIX" \
+            --version "$VERSION" --rollout "$ROLLOUT" --key "$KEY"
+          {
+            echo
+            echo "### Dry run verified: Hune $VERSION, rollout $ROLLOUT %, signed (throwaway key), every file whole"
+            echo
+            cat _dist/rel/notes/notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  site:
+    needs: [guard, release]
+    if: ${{ needs.guard.outputs.dry_run != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+      PREVIOUS: ${{ needs.guard.outputs.previous }}
+      BRANCH: changelog/v${{ needs.guard.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: gecko
+          fetch-depth: 0
+          path: src
+          persist-credentials: false
+
+      # Credentials kept: this checkout pushes the pull request's branch.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: site
+          sparse-checkout: site/content
+          path: site-branch
+          token: ${{ secrets.HUNE_BOT_TOKEN || github.token }}
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.x
+
+      - name: Site release notes pull request
+        env:
+          GH_TOKEN: ${{ secrets.HUNE_BOT_TOKEN || github.token }}
+        run: |
+          if git -C site-branch ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "::notice::$BRANCH already exists: nothing to do."
+            exit 0
+          fi
+          (cd src/gecko && deno run -A hune/notes.ts site \
+            "$GITHUB_WORKSPACE/site-branch/site/content/roadmap.js" "$PREVIOUS" "$GITHUB_SHA" "$VERSION" "$(date -u +%F)")
+          cd site-branch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "site: release notes for Hune $VERSION"
+          git push origin "$BRANCH"
+          gh pr create --base site --head "$BRANCH" \
+            --title "site: release notes for Hune $VERSION" \
+            --body "Hune $VERSION is published. This adds it to the site's release notes (site/content/roadmap.js), written from the commit subjects: reword the summary and the points for people before merging."

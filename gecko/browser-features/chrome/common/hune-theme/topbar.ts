@@ -1,0 +1,404 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+// Puts the address field over the page, not over the window: it starts at
+// the page card's left edge (the line the page itself starts on), never
+// goes into the buttons on either side, and is at most URLBAR_MAX wide. The
+// bookmarks bar starts at the page card's start (RC10, C3), and the tab list
+// rises into the empty space left of the bookmarks bar. Sizes are measured live because the
+// sidebar can be resized, hidden or folded away (compact mode).
+
+import type { Span, UrlbarPlace } from "./types.ts";
+
+export const PLACED_ATTR = "hune-urlbar-placed";
+/** The address is in the sidebar and the sidebar rises beside the bookmarks bar. */
+export const RISES_ATTR = "hune-sidebar-rises";
+
+/** Widest the address field gets, in CSS pixels (hune.urlbar.width; RC11, B7). */
+export const URLBAR_MAX = 1080;
+
+export const URLBAR_ALIGN_PREF = "hune.urlbar.align";
+export const URLBAR_WIDTH_PREF = "hune.urlbar.width";
+
+export type UrlbarAlign = "left" | "center" | "right";
+
+/** Where the field sits over the page: left (default), centre or right. */
+export function parseUrlbarAlign(value: unknown): UrlbarAlign {
+  return value === "center" || value === "right" ? value : "left";
+}
+
+/** The field's widest width in px: a number from 360 to 1200, else 1080. */
+export function parseUrlbarWidth(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return URLBAR_MAX;
+  return Math.min(1200, Math.max(360, Math.round(value)));
+}
+
+/**
+ * The host of an address with no "www.", for the sidebar's address field
+ * when it is not being edited; "" for pages that have none (about:, file:).
+ */
+export function domainOf(spec: string): string {
+  try {
+    const u = new URL(spec);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+export const DOMAIN_ID = "hune-urlbar-domain";
+
+/**
+ * Where the address field goes. `card` is the page's horizontal span,
+ * `leftEnd` the right edge of the last button before the field and
+ * `rightStart` the left edge of the first button after it.
+ */
+export function placeUrlbar(
+  card: Span,
+  leftEnd: number,
+  rightStart: number,
+  max = URLBAR_MAX,
+  gap = 8,
+  align: UrlbarAlign = "left",
+): UrlbarPlace {
+  // Never outside the card, whatever the bounds say.
+  const min = Math.min(Math.max(card.left, leftEnd + gap), card.right);
+  const end = Math.min(card.right, rightStart - gap);
+  const room = Math.max(0, end - min);
+  // RC12: in a smaller window the field takes 80 % of the room (360 px at
+  // least), not all of it; in a large one it stops at `max`.
+  const width = Math.min(max, room, Math.max(360, Math.round(room * 0.8)));
+  const free = room - width;
+  const shift = align === "center" ? free / 2 : align === "right" ? free : 0;
+  return { left: Math.round(min + shift), width: Math.round(width) };
+}
+
+type Rect = { left: number; right: number; width: number };
+
+/**
+ * A box in the bar's reading direction: unchanged left to right; right to
+ * left (Arabic), measured from the window's right edge, so "left" is the
+ * side the bar starts on and margin-inline-start applies to it.
+ */
+export function inlineSpan(
+  r: { left: number; right: number },
+  rtl: boolean,
+  windowWidth: number,
+): Rect {
+  return rtl
+    ? {
+      left: windowWidth - r.right,
+      right: windowWidth - r.left,
+      width: r.right - r.left,
+    }
+    : { left: r.left, right: r.right, width: r.right - r.left };
+}
+
+/** A computed length in CSS pixels (0 when unset). */
+function px(win: Window, el: Element, prop: string): number {
+  return parseFloat(win.getComputedStyle(el)?.getPropertyValue(prop) ?? "") ||
+    0;
+}
+
+function visible(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+}
+
+export const LAYOUT_MENU_ID = "hune-layout-menu";
+
+/**
+ * Whether a right-click on `target` opens the layout menu: the bar itself
+ * and its empty space do; the address field, buttons and window controls
+ * keep their own menus.
+ */
+export function opensLayoutMenu(
+  target: { closest(selector: string): unknown } | null,
+): boolean {
+  if (!target) return false;
+  if (
+    target.closest(
+      "#urlbar, toolbarbutton, toolbaritem, .titlebar-buttonbox, input",
+    )
+  ) return false;
+  return !!target.closest("#nav-bar, #TabsToolbar, #titlebar");
+}
+
+type PopupMenu = Element & {
+  openPopupAtScreen(x: number, y: number, isContext: boolean): void;
+};
+
+/**
+ * A right-click on the top bar opens the layout menu (built elsewhere, found
+ * by its id when the click comes) instead of the Windows system menu, which
+ * Alt+Space still opens. Returns the function that stops it.
+ */
+function layoutMenuOnRightClick(doc: Document): () => void {
+  const onContext = (e: Event) => {
+    const ev = e as MouseEvent;
+    if (!opensLayoutMenu(ev.target as Element | null)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const menu = doc.getElementById(LAYOUT_MENU_ID) as PopupMenu | null;
+    menu?.openPopupAtScreen(ev.screenX, ev.screenY, true);
+  };
+  // A right mouse-up on the draggable titlebar is what Windows turns into
+  // its system menu: take it first.
+  const onUp = (e: Event) => {
+    const ev = e as MouseEvent;
+    if (ev.button === 2 && opensLayoutMenu(ev.target as Element | null)) {
+      ev.preventDefault();
+    }
+  };
+  doc.addEventListener("contextmenu", onContext, true);
+  doc.addEventListener("mouseup", onUp, true);
+  return () => {
+    doc.removeEventListener("contextmenu", onContext, true);
+    doc.removeEventListener("mouseup", onUp, true);
+  };
+}
+
+type Browser = {
+  selectedBrowser?: { currentURI?: { spec: string } };
+  addTabsProgressListener(l: object): void;
+  removeTabsProgressListener(l: object): void;
+};
+
+/**
+ * With the address in the sidebar the field shows the domain only: a label
+ * over the text (hidden by topbar.css) while the field is not being edited.
+ * Returns the function that stops it.
+ */
+function domainLabel(doc: Document): () => void {
+  const win = doc.defaultView as Window & { gBrowser?: Browser };
+  const update = () => {
+    const box = doc.querySelector("#urlbar .urlbar-input-box");
+    if (!box) return;
+    let label = doc.getElementById(DOMAIN_ID);
+    if (!label) {
+      label = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      label.id = DOMAIN_ID;
+      box.append(label);
+    }
+    const domain = domainOf(
+      win.gBrowser?.selectedBrowser?.currentURI?.spec ?? "",
+    );
+    label.textContent = domain;
+    doc.documentElement!.toggleAttribute("hune-urlbar-domain", domain !== "");
+  };
+  const listener = { onLocationChange: update };
+  win.gBrowser?.addTabsProgressListener(listener);
+  win.addEventListener("TabSelect", update);
+  update();
+  return () => {
+    win.gBrowser?.removeTabsProgressListener(listener);
+    win.removeEventListener("TabSelect", update);
+    doc.getElementById(DOMAIN_ID)?.remove();
+    doc.documentElement!.removeAttribute("hune-urlbar-domain");
+  };
+}
+
+/** Starts placing the field; returns the function that stops it. */
+export function alignTopBar(doc: Document): () => void {
+  const win = doc.defaultView as Window;
+  const root = doc.documentElement as Element & {
+    style: CSSStyleDeclaration;
+  };
+  let frame = 0;
+  const stopMenu = layoutMenuOnRightClick(doc);
+  const stopDomain = domainLabel(doc);
+
+  const place = () => {
+    frame = 0;
+    const container = doc.getElementById("urlbar-container") as
+      | (Element & { style: CSSStyleDeclaration })
+      | null;
+    const card = doc.getElementById("tabbrowser-tabbox");
+    const toolbox = doc.getElementById("navigator-toolbox");
+    if (toolbox) {
+      root.style.setProperty(
+        "--hune-toolbox-h",
+        `${Math.round(toolbox.getBoundingClientRect().height)}px`,
+      );
+    }
+    if (!container || !card || !container.closest("#nav-bar")) {
+      // The address field is in the sidebar: the bookmarks bar stays under
+      // the top bar and starts where the page card starts. The sidebar
+      // rises into the free part of its row, left of the bookmarks, so no
+      // empty band sits above the address field (RC6, C2).
+      root.removeAttribute(PLACED_ATTR);
+      const marks = doc.getElementById("PersonalToolbar");
+      const marksH = marks && visible(marks)
+        ? Math.round(marks.getBoundingClientRect().height)
+        : 0;
+      root.style.setProperty("--hune-bookmarks-h", `${marksH}px`);
+      root.toggleAttribute(RISES_ATTR, marksH > 0);
+      if (card) {
+        // From the side the bar starts on (padding-inline-start).
+        const rtl =
+          win.getComputedStyle(root)?.getPropertyValue("direction") === "rtl";
+        const start = inlineSpan(
+          card.getBoundingClientRect(),
+          rtl,
+          root.getBoundingClientRect().width,
+        ).left;
+        root.style.setProperty("--hune-url-left", `${Math.round(start)}px`);
+      }
+      return;
+    }
+    root.removeAttribute(RISES_ATTR);
+    const navBar = doc.getElementById("nav-bar") as Element;
+    // Every measure below is taken from the side the bar starts on: the
+    // window's left edge, or its right edge in a right-to-left language.
+    const rtl =
+      win.getComputedStyle(navBar)?.getPropertyValue("direction") === "rtl";
+    const winWidth = root.getBoundingClientRect().width;
+    const span = (el: Element) =>
+      inlineSpan(el.getBoundingClientRect(), rtl, winWidth);
+    const cardRect = span(card);
+    if (cardRect.width === 0) return;
+    // The last item before the field as the eye sees it: an item the DOM
+    // lists first but that is drawn after the field does not count.
+    const fieldLeft = span(container).left;
+    let before: Element | null = container.previousElementSibling;
+    while (
+      before && (!visible(before) || before.localName === "toolbarspring" ||
+        span(before).left >= fieldLeft)
+    ) {
+      before = before.previousElementSibling;
+    }
+    const bar = span(navBar);
+    const leftEnd = before ? span(before).right : bar.left;
+    // The buttons after the field are pushed right by a spring, so where
+    // they are now depends on the field: add up their widths instead.
+    let used = px(win, navBar, "padding-inline-end");
+    // Everything in the bar that comes after the field, at any depth that
+    // is a direct child of its row (the customisation target or the bar).
+    const follows = (el: Element) =>
+      !el.contains(container) &&
+      (container.compareDocumentPosition(el) &
+          Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const after = [
+      ...Array.from(container.parentElement?.children ?? []),
+      ...Array.from(navBar.children),
+    ].filter(follows);
+    for (const el of after) {
+      if (!visible(el) || el.localName === "toolbarspring") continue;
+      // With the sidebar on the right its button comes after the field and
+      // is pushed to the end of the row by an auto margin (topbar.css): the
+      // margin is the free space, not part of what the button takes.
+      const pushed = el.id === "sidebar-button";
+      used += el.getBoundingClientRect().width +
+        (pushed ? 0 : px(win, el, "margin-inline-start")) +
+        px(win, el, "margin-inline-end");
+    }
+    const rightStart = bar.right - used;
+    // The margin is measured from where the container starts without it.
+    const start = span(container).left -
+      px(win, container, "margin-inline-start");
+    const { left, width } = placeUrlbar(
+      { left: cardRect.left, right: cardRect.right },
+      leftEnd,
+      rightStart,
+      parseUrlbarWidth(
+        Services.prefs.getIntPref(URLBAR_WIDTH_PREF, URLBAR_MAX),
+      ),
+      8,
+      parseUrlbarAlign(Services.prefs.getStringPref(URLBAR_ALIGN_PREF, "left")),
+    );
+    container.style.setProperty("margin-inline-start", `${left - start}px`);
+    container.style.setProperty("width", `${width}px`);
+    // Items before the field can change width once the margin is set (a
+    // flexible spacer): measure again and correct the difference.
+    const drift = span(container).left - left;
+    if (Math.abs(drift) >= 1) {
+      container.style.setProperty(
+        "margin-inline-start",
+        `${left - start - drift}px`,
+      );
+    }
+    // RC10 (C3): the bookmarks bar starts at the page card's start, as in
+    // Zen, in every layout (full sidebar, icons only, sidebar hidden), and
+    // may use the card's whole width: never over the sidebar, never pushed
+    // right by the buttons before the field.
+    root.style.setProperty("--hune-url-left", `${Math.round(cardRect.left)}px`);
+    root.style.setProperty(
+      "--hune-url-width",
+      `${Math.round(cardRect.right - cardRect.left)}px`,
+    );
+    // The bookmarks bar's height, for the tab list to rise beside it.
+    const bookmarks = doc.getElementById("PersonalToolbar");
+    const bmHeight = bookmarks && visible(bookmarks)
+      ? bookmarks.getBoundingClientRect().height
+      : 0;
+    root.style.setProperty("--hune-bookmarks-h", `${Math.round(bmHeight)}px`);
+    root.setAttribute(PLACED_ATTR, "true");
+  };
+  const schedule = () => {
+    if (!frame) frame = win.requestAnimationFrame(place);
+  };
+
+  const observer = new win.ResizeObserver(schedule);
+  for (
+    const id of [
+      "tabbrowser-tabbox",
+      "nav-bar",
+      "navigator-toolbox",
+      "sidebar-main",
+      "PersonalToolbar",
+    ]
+  ) {
+    const el = doc.getElementById(id) ?? doc.querySelector(id);
+    if (el) observer.observe(el);
+  }
+  // The buttons beside the field come and go (Back shows once there is
+  // somewhere to go back to): watch each one, and the rows for new ones.
+  const rows = ["nav-bar", "nav-bar-customization-target"]
+    .map((id) => doc.getElementById(id))
+    .filter((el): el is HTMLElement => !!el);
+  const watchItems = () => {
+    for (const row of rows) {
+      for (const item of row.children) observer.observe(item);
+    }
+    schedule();
+  };
+  const added = new win.MutationObserver(watchItems);
+  for (const row of rows) added.observe(row, { childList: true });
+  watchItems();
+  const prefObserver = { observe: schedule };
+  for (const p of [URLBAR_ALIGN_PREF, URLBAR_WIDTH_PREF]) {
+    Services.prefs.addObserver(p, prefObserver);
+  }
+  // The sidebar changing sides moves the page card and the sidebar button
+  // without resizing anything the observer watches: place again.
+  const sideObserver = new win.MutationObserver(schedule);
+  sideObserver.observe(root, {
+    attributes: true,
+    attributeFilter: ["sidebar-positionend"],
+  });
+  const events = ["resize", "aftercustomization", "sizemodechange"];
+  for (const e of events) win.addEventListener(e, schedule);
+  schedule();
+
+  return () => {
+    stopMenu();
+    stopDomain();
+    for (const p of [URLBAR_ALIGN_PREF, URLBAR_WIDTH_PREF]) {
+      Services.prefs.removeObserver(p, prefObserver);
+    }
+    observer.disconnect();
+    added.disconnect();
+    sideObserver.disconnect();
+    for (const e of events) win.removeEventListener(e, schedule);
+    if (frame) win.cancelAnimationFrame(frame);
+    const container = doc.getElementById("urlbar-container") as
+      | (Element & { style: CSSStyleDeclaration })
+      | null;
+    container?.style.removeProperty("margin-inline-start");
+    container?.style.removeProperty("width");
+    root.removeAttribute(PLACED_ATTR);
+    root.removeAttribute(RISES_ATTR);
+  };
+}

@@ -1,0 +1,64 @@
+/* Hune browser chrome theme, overlays: what sits above something else is
+ * never cut by it and never lets the pointer through to what is under it
+ * (Thomas, RC4 test: a tab's close button was cut by the panel; hovers
+ * went through). Loaded last by hune.css. Measured by the QA check
+ * `overlays` (hune/qa-rc5overlays.ts): every element listed there is
+ * wholly inside every clip above it and is the topmost at its centre. */
+
+/* Compact: the sidebar is a card of its own over the page. It paints its
+   own rounded background, so nothing needs the clip that used to cut its
+   children (a tab's close button, the spaces' name tip, a folder's tile). */
+:root[hune-theme][hune-compact="true"]:not([hune-compact-mode="top"]) #sidebar-container {
+  overflow: visible;
+  contain: none;
+}
+
+/* Hidden past the edge it takes no pointer: only the edge zone does, so a
+   hover never lands on a tab nobody can see. */
+:root[hune-theme][hune-compact="true"]:not([hune-compact-mode="top"]):not([hune-sidebar-peek]) #sidebar-container:not(:focus-within) {
+  pointer-events: none;
+}
+
+/* A row does not cut what belongs to it: the close button, the sleeping
+   moon, a folder's count. The list itself scrolls; the label has its own
+   ellipsis. */
+:root[hune-theme] #vertical-tabs :is(.tabbrowser-tab, .tab-stack, .tab-content, tab-group, .tab-group-label-container) {
+  overflow: visible !important;
+}
+
+/* The close button is above its row's own layers (background, label, the
+   sleeping moon, the icon of a tab that makes noise). */
+:root[hune-theme] #vertical-tabs .tab-close-button {
+  z-index: 3;
+}
+
+/* The tip of a space's dot is above the tab list and every row of it. */
+:root[hune-theme] #hune-spaces .hune-spaces-tip {
+  z-index: 20;
+}
+
+/* agent L (RC6, O5): while a menu or a panel is open (hune-popup-open, set
+   by hune-theme/popups.ts) the chrome under it shows no hover: the rows
+   and buttons the pointer crosses on its way to the menu do not light up.
+   What opened the menu keeps its own [open] look. Toasts (--z-toast) and
+   the zoom indicator are above every overlay here and none of these rules
+   take the pointer from them. */
+:root[hune-theme][hune-popup-open] #vertical-tabs .tabbrowser-tab:not([selected], [multiselected]):hover .tab-background {
+  background-color: transparent !important;
+}
+
+:root[hune-theme][hune-popup-open] #vertical-tabs .tabbrowser-tab:not([selected]):hover .tab-close-button {
+  visibility: hidden !important;
+}
+
+:root[hune-theme][hune-popup-open] :is(#nav-bar, #hune-sidebar-head, #TabsToolbar, #vertical-tabs) toolbarbutton:not([open], [checked]):hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack, .toolbarbutton-text) {
+  background-color: transparent !important;
+}
+
+:root[hune-theme][hune-popup-open] #vertical-tabs #vertical-tabs-newtab-button:not([open]):hover {
+  background-color: transparent !important;
+}
+
+:root[hune-theme][hune-popup-open] #PersonalToolbar toolbarbutton.bookmark-item:not([open]):hover {
+  background: transparent !important;
+}

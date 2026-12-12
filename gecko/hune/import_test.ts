@@ -1,0 +1,1720 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// Tests of the importer (hune/chrome/modules/HuneImportCore.mjs, the very
+// file Hune loads, and pages/import.js): history limited and chunked,
+// passwords never asking for a file on their own, extensions of
+// Firefox-family and Chromium profiles. Every fixture is made by hand: no
+// real profile is read.
+//
+//   deno test -A hune/import_test.ts
+
+import { assert, assertEquals, assertNotEquals } from "@std/assert";
+import * as path from "@std/path";
+import {
+  addressesAllowed,
+  amoApiUrl,
+  amoEquivalent,
+  amoPackageUrl,
+  bestIcon,
+  chromiumExtension,
+  chromiumExtensionName,
+  createIconTally,
+  createPasswordStep,
+  dataUrlOf,
+  extensionOffer,
+  extensionsToInstall,
+  fetchIcons,
+  filterExtensions,
+  firefoxExtensionList,
+  firefoxExtensions,
+  geckoBookmarkTree,
+  HISTORY_DAYS_DEFAULT,
+  HISTORY_PAGE_ROWS,
+  hostAllowed,
+  ICON_CONCURRENCY,
+  iconCandidates,
+  iconOutcome,
+  iconPassPhase,
+  iconRequestAllowed,
+  iconRowCount,
+  iconRowPhase,
+  iconRowState,
+  iconTargets,
+  importedNames,
+  importHistory,
+  importStepAction,
+  installOne,
+  installQuietly,
+  isAmoUrl,
+  isLoopbackAddress,
+  isLoopbackHost,
+  isPublicAddress,
+  isPublicHost,
+  MAX_VISITS_PER_PAGE,
+  parseIconLinks,
+  readBounded,
+  rowState,
+  sameSiteRedirect,
+  sniffImage,
+  summarize,
+  uniqueNames,
+} from "./chrome/modules/HuneImportCore.mjs";
+
+const NOW = Date.UTC(2026, 11, 5, 12);
+const DAY = 864e5;
+const TRANSITIONS = { all: { LINK: 1, TYPED: 2 }, link: 1 };
+
+interface Row {
+  id?: number;
+  url: string;
+  title: string;
+  date: number;
+  type: number;
+}
+
+/** `n` visits spread evenly over `spanDays`, newest first, hand-made. */
+function visits(n: number, spanDays: number, pages = n): Row[] {
+  const rows: Row[] = [];
+  for (let i = 0; i < n; i++) {
+    const ms = NOW - (i / n) * spanDays * DAY;
+    rows.push({
+      url: `https://site${i % pages}.example/page`,
+      title: `Page ${i % pages}`,
+      date: ms * 1000,
+      type: i % 2 ? 1 : 2,
+    });
+  }
+  return rows;
+}
+
+/** The history table as a source would answer it, paged on (date, id). */
+function source(rows: Row[]) {
+  const sorted = rows.map((r, i) => ({ ...r, id: r.id ?? i + 1 })).sort((
+    a,
+    b,
+  ) => b.date - a.date || b.id - a.id);
+  return (
+    since: number,
+    after: { date: number; id: number },
+    limit: number,
+  ) =>
+    Promise.resolve(
+      sorted.filter((r) =>
+        r.date > since &&
+        (r.date < after.date || (r.date === after.date && r.id < after.id))
+      ).slice(0, limit),
+    );
+}
+
+function sink() {
+  const pages: Array<{ url: string; visits: unknown[] }> = [];
+  return {
+    pages,
+    insertMany: (batch: typeof pages) => {
+      pages.push(...batch);
+      return Promise.resolve();
+    },
+    insert: (page: (typeof pages)[number]) => {
+      pages.push(page);
+      return Promise.resolve();
+    },
+  };
+}
+
+const noYield = () => Promise.resolve();
+
+Deno.test("CA-01 : history is limited to 90 days by default", async () => {
+  assertEquals(HISTORY_DAYS_DEFAULT, 90);
+  // One visit a day for 400 days: 90 of them are recent enough.
+  const rows = visits(400, 400);
+  const out = sink();
+  const added = await importHistory({
+    now: NOW,
+    fetchRows: source(rows),
+    ...out,
+    transitions: TRANSITIONS,
+    yieldNow: noYield,
+  });
+  assertEquals(added, 90);
+  const oldest = Math.min(
+    ...out.pages.flatMap((p) =>
+      (p.visits as Array<{ date: Date }>).map((v) => v.date.getTime())
+    ),
+  );
+  assert(oldest > NOW - 90 * DAY - 1000);
+});
+
+Deno.test("CA-01 : choosing everything imports all of it", async () => {
+  const rows = visits(400, 400);
+  const out = sink();
+  const added = await importHistory({
+    days: null,
+    now: NOW,
+    fetchRows: source(rows),
+    ...out,
+    transitions: TRANSITIONS,
+    yieldNow: noYield,
+  });
+  assertEquals(added, 400);
+});
+
+Deno.test("CA-01 : many visits of a page keep at most 20, across chunks", async () => {
+  const rows = visits(HISTORY_PAGE_ROWS * 3, 80, 1);
+  const out = sink();
+  await importHistory({
+    now: NOW,
+    fetchRows: source(rows),
+    ...out,
+    transitions: TRANSITIONS,
+    yieldNow: noYield,
+  });
+  const total = out.pages.reduce((n, p) => n + p.visits.length, 0);
+  assertEquals(total, MAX_VISITS_PER_PAGE);
+});
+
+Deno.test("CA-01 : bad addresses and unknown visit types are handled", async () => {
+  const rows: Row[] = [
+    { url: "javascript:alert(1)", title: "x", date: NOW * 1000 - 5, type: 1 },
+    { url: "https://ok.example/", title: "ok", date: NOW * 1000 - 4, type: 99 },
+    { url: "not a url", title: "x", date: NOW * 1000 - 3, type: 1 },
+  ];
+  const out = sink();
+  const added = await importHistory({
+    now: NOW,
+    fetchRows: source(rows),
+    ...out,
+    transitions: TRANSITIONS,
+    yieldNow: noYield,
+  });
+  assertEquals(added, 1);
+  assertEquals(
+    (out.pages[0].visits[0] as { transition: number }).transition,
+    1,
+  );
+});
+
+Deno.test("CA-01 : a rejected batch falls back to one page at a time", async () => {
+  const rows = visits(10, 10);
+  const kept: string[] = [];
+  const added = await importHistory({
+    now: NOW,
+    fetchRows: source(rows),
+    transitions: TRANSITIONS,
+    yieldNow: noYield,
+    insertMany: () => Promise.reject(new Error("one bad page")),
+    insert: (page: { url: string }) => {
+      if (page.url.includes("site3.")) return Promise.reject(new Error("bad"));
+      kept.push(page.url);
+      return Promise.resolve();
+    },
+  });
+  assertEquals(added, 9);
+  assertEquals(kept.length, 9);
+});
+
+Deno.test("CA-01 : the import runs in chunks and gives the thread back", async () => {
+  const rows = visits(100_000, 80, 20_000);
+  const out = sink();
+  let yields = 0;
+  let longest = 0;
+  let last = performance.now();
+  const progress: number[] = [];
+  await importHistory({
+    now: NOW,
+    fetchRows: source(rows),
+    ...out,
+    transitions: TRANSITIONS,
+    yieldNow: () => {
+      const n = performance.now();
+      longest = Math.max(longest, n - last);
+      yields++;
+      return new Promise((r) =>
+        setTimeout(() => {
+          last = performance.now();
+          r(undefined);
+        }, 0)
+      );
+    },
+    onProgress: (n: number) => progress.push(n),
+  });
+  // A step is a batch of 500 pages or a page of 4,000 rows: never one block.
+  assert(yields >= 40, `only ${yields} hand-backs`);
+  assert(longest < 250, `a step blocked for ${longest.toFixed(0)} ms`);
+  assertEquals(progress.at(-1), 20_000);
+  assert(progress.every((n, i) => i === 0 || n >= progress[i - 1]));
+  console.log(
+    `[import] 100,000 entries: ${yields} hand-backs, longest step ${
+      longest.toFixed(1)
+    } ms (JS side only)`,
+  );
+});
+
+/**
+ * The importer before this change, as it was: 180 days, up to 200,000 rows
+ * read at once, one single pass, every row of the source held in memory,
+ * no hand-back.
+ */
+async function importHistoryBefore(rows: Row[]) {
+  const since = (NOW - 180 * DAY) * 1000;
+  const all = rows.filter((r) => r.date > since).slice(0, 200_000);
+  const pages = new Map<string, { url: string; visits: unknown[] }>();
+  for (const r of all) {
+    let page = pages.get(r.url);
+    if (!page) {
+      page = { url: r.url, visits: [] };
+      pages.set(r.url, page);
+    }
+    if (page.visits.length >= 20) continue;
+    page.visits.push({
+      date: new Date(Math.floor(r.date / 1000)),
+      transition: 1,
+    });
+  }
+  const list = [...pages.values()];
+  const out = sink();
+  for (let i = 0; i < list.length; i += 500) {
+    await out.insertMany(list.slice(i, i + 500));
+  }
+  return out.pages.length;
+}
+
+Deno.test("CA-01 : measured, 100,000 hand-made entries, before and after", async () => {
+  // 100,000 visits over 400 days, 30,000 different pages.
+  const rows = visits(100_000, 400, 30_000);
+  let t = performance.now();
+  const before = await importHistoryBefore(rows);
+  const beforeMs = performance.now() - t;
+  t = performance.now();
+  const out = sink();
+  const after = await importHistory({
+    now: NOW,
+    fetchRows: source(rows),
+    ...out,
+    transitions: TRANSITIONS,
+    yieldNow: noYield,
+  });
+  const afterMs = performance.now() - t;
+  const everything = await importHistory({
+    days: null,
+    now: NOW,
+    fetchRows: source(rows),
+    ...sink(),
+    transitions: TRANSITIONS,
+    yieldNow: noYield,
+  });
+  assertNotEquals(before, 0);
+  assert(after < before, "90 days brings fewer pages than 180 days");
+  assert(everything >= before);
+  console.log(
+    `[import] 100,000 hand-made entries (400 days), JS side with an instant fake store: before ${
+      beforeMs.toFixed(0)
+    } ms for ${before} pages (180 days, one block); after ${
+      afterMs.toFixed(0)
+    } ms for ${after} pages (90 days, chunks); everything ${everything} pages`,
+  );
+});
+
+Deno.test("CA-02 : the passwords step opens no file picker on its own", async () => {
+  let picked = 0;
+  const events: Array<[string, unknown, unknown]> = [];
+  const step = createPasswordStep({
+    pick: () => {
+      picked++;
+      return Promise.resolve(null);
+    },
+    importCsv: () => Promise.resolve({ added: 0, updated: 0 }),
+    report: (k: string, s: unknown, d: unknown) => events.push([k, s, d]),
+    text: { skipped: "Skipped", unreadable: "Unreadable" },
+  });
+  assertEquals(picked, 0);
+  assertEquals(events, [["passwords", "skipped", "Skipped"]]);
+  // Nothing is chosen when the user clicks: still skipped, not an error.
+  assertEquals(await step.choose(), null);
+  assertEquals(picked, 1);
+  assertEquals(events.at(-1), ["passwords", "skipped", "Skipped"]);
+  assert(events.every(([, state]) => state !== false));
+});
+
+Deno.test("CA-02 : a chosen file is imported; an unreadable one is an error", async () => {
+  const events: Array<[string, unknown, unknown]> = [];
+  const ok = createPasswordStep({
+    pick: () => Promise.resolve("C:\\fixture\\pw.csv"),
+    importCsv: () => Promise.resolve({ added: 3, updated: 1 }),
+    report: (k: string, s: unknown, d: unknown) => events.push([k, s, d]),
+    text: { skipped: "Skipped", unreadable: "Unreadable" },
+  });
+  const r = await ok.choose();
+  assertEquals(r, { path: "C:\\fixture\\pw.csv", added: 3, updated: 1 });
+  assertEquals(events.at(-1), ["passwords", true, 4]);
+
+  const bad = createPasswordStep({
+    pick: () => Promise.resolve("C:\\fixture\\bad.csv"),
+    importCsv: () => Promise.reject(new Error("no")),
+    report: (k: string, s: unknown, d: unknown) => events.push([k, s, d]),
+    text: { skipped: "Skipped", unreadable: "Unreadable" },
+  });
+  assertEquals(await bad.choose(), null);
+  assertEquals(events.at(-1), ["passwords", false, "Unreadable"]);
+});
+
+Deno.test("CA-03 : lists the extensions of a hand-made Firefox-family profile", () => {
+  const profile = JSON.stringify({
+    schemaVersion: 36,
+    addons: [
+      {
+        id: "uBlock0@raymondhill.net",
+        type: "extension",
+        location: "app-profile",
+        defaultLocale: { name: "uBlock Origin" },
+      },
+      {
+        id: "{446900e4-71c2-419f-a6a7-df9c091e268b}",
+        type: "extension",
+        location: "app-profile",
+        defaultLocale: { name: "Bitwarden" },
+      },
+      {
+        id: "dark@theme",
+        type: "theme",
+        location: "app-profile",
+        defaultLocale: { name: "Dark" },
+      },
+      {
+        id: "pip@mozilla.org",
+        type: "extension",
+        location: "app-builtin",
+        defaultLocale: { name: "Picture" },
+      },
+      {
+        id: "off@x",
+        type: "extension",
+        location: "app-profile",
+        userDisabled: true,
+        defaultLocale: { name: "Off" },
+      },
+      {
+        id: "hidden@x",
+        type: "extension",
+        location: "app-profile",
+        hidden: true,
+        defaultLocale: { name: "Hidden" },
+      },
+      {
+        id: "dup@x",
+        type: "extension",
+        location: "app-profile",
+        defaultLocale: { name: "Dup" },
+      },
+      {
+        id: "dup@x",
+        type: "extension",
+        location: "app-profile",
+        defaultLocale: { name: "Dup" },
+      },
+    ],
+  });
+  assertEquals(firefoxExtensions(profile), [
+    { id: "{446900e4-71c2-419f-a6a7-df9c091e268b}", name: "Bitwarden" },
+    { id: "dup@x", name: "Dup" },
+    { id: "uBlock0@raymondhill.net", name: "uBlock Origin" },
+  ]);
+  assertEquals(firefoxExtensions("not json"), []);
+  assertEquals(firefoxExtensions("{}"), []);
+});
+
+Deno.test("CA-03 : an install comes only from addons.mozilla.org", () => {
+  assertEquals(
+    amoApiUrl("uBlock0@raymondhill.net"),
+    "https://addons.mozilla.org/api/v5/addons/addon/uBlock0%40raymondhill.net/",
+  );
+  const good = {
+    current_version: {
+      file: {
+        url: "https://addons.mozilla.org/firefox/downloads/file/1/x.xpi",
+      },
+    },
+  };
+  assertEquals(
+    amoPackageUrl(good),
+    "https://addons.mozilla.org/firefox/downloads/file/1/x.xpi",
+  );
+  for (
+    const url of [
+      "http://addons.mozilla.org/x.xpi",
+      "https://evil.example/x.xpi",
+      "https://addons.mozilla.org.evil.example/x.xpi",
+      "file:///C:/x.xpi",
+    ]
+  ) {
+    assertEquals(amoPackageUrl({ current_version: { file: { url } } }), null);
+  }
+  assertEquals(amoPackageUrl({}), null);
+});
+
+Deno.test("CA-03 : Chromium extensions are listed by name only", () => {
+  assertEquals(
+    chromiumExtensionName({ name: "Dark Reader" }, null),
+    "Dark Reader",
+  );
+  assertEquals(
+    chromiumExtensionName(
+      { name: "__MSG_appName__" },
+      { appname: { message: "Grammar helper" } },
+    ),
+    "Grammar helper",
+  );
+  assertEquals(chromiumExtensionName({ name: "__MSG_appName__" }, null), null);
+  assertEquals(chromiumExtensionName({ name: "T", theme: {} }, null), null);
+  assertEquals(chromiumExtensionName(null, null), null);
+  assertEquals(uniqueNames(["b", "a", null, "b"]), ["a", "b"]);
+});
+
+Deno.test("CA-03 : the install offer, the history choice and the extension names have their styles", () => {
+  const dir = path.join(
+    path.dirname(path.fromFileUrl(import.meta.url)),
+    "chrome",
+    "pages",
+  );
+  const css = Deno.readTextFileSync(path.join(dir, "import.css"));
+  const js = Deno.readTextFileSync(path.join(dir, "import.js"));
+  for (
+    const cls of [
+      "imp-ext",
+      "imp-ext-list",
+      "imp-ext-item",
+      "imp-ext-name",
+      "imp-history",
+      "imp-password",
+    ]
+  ) {
+    assert(css.includes("." + cls), `${cls} has no style`);
+    assert(js.includes(`"${cls}"`), `${cls} is not drawn`);
+  }
+  // No colour of its own: the importer uses the page's tokens.
+  assert(js.includes("HuneImportExtensions"));
+  // A system module has no setTimeout: the page gives the timer.
+  assert(js.includes("yieldNow: () => new Promise((r) => setTimeout(r, 0))"));
+});
+
+Deno.test("CA-01 : visits sharing a date at the edge of a page are all kept", async () => {
+  // Three pages' worth of visits, every one on the same microsecond: a
+  // page boundary falls in the middle of the tie.
+  const n = HISTORY_PAGE_ROWS * 2 + 7;
+  const rows: Row[] = [];
+  for (let i = 0; i < n; i++) {
+    rows.push({
+      id: i + 1,
+      url: `https://tie${i}.example/`,
+      title: "t",
+      date: (NOW - 1000) * 1000,
+      type: 1,
+    });
+  }
+  const out = sink();
+  const added = await importHistory({
+    now: NOW,
+    fetchRows: source(rows),
+    ...out,
+    transitions: TRANSITIONS,
+    yieldNow: noYield,
+  });
+  assertEquals(added, n);
+  assertEquals(new Set(out.pages.map((p) => p.url)).size, n);
+});
+
+// ---- installOne, with a fake AddonManager and fetch
+
+const AMO_API = "https://addons.mozilla.org/api/v5/addons/addon/dark%40x/";
+const XPI = "https://addons.mozilla.org/firefox/downloads/file/1/dark.xpi";
+const CDN = "https://addons.cdn.mozilla.net/user-media/addons/1/dark.xpi";
+
+type Listener = Record<string, (inst: unknown) => void>;
+
+/** What happens after the install starts: the add-on id it carries, and
+ * whether the user accepts the permissions panel. */
+function fakeAddons(
+  opts: { installed?: boolean; carries?: string; accept?: boolean } = {},
+) {
+  const log = {
+    installed: false,
+    cancelled: false,
+    shown: 0,
+    urls: [] as string[],
+  };
+  const accept = opts.accept ?? true;
+  const AddonManager = {
+    getAddonByID: () =>
+      Promise.resolve(opts.installed ? { id: "dark@x" } : null),
+    getInstallForURL: (url: string) => {
+      log.urls.push(url);
+      const listeners: Listener[] = [];
+      const inst = {
+        addon: { id: opts.carries ?? "dark@x" },
+        addListener: (l: Listener) => listeners.push(l),
+        cancel: () => {
+          log.cancelled = true;
+          listeners.forEach((l) => l.onInstallCancelled?.(inst));
+        },
+        run: () => {
+          listeners.forEach((l) => l.onDownloadEnded?.(inst));
+          if (log.cancelled) return;
+          log.shown++;
+          if (!accept) {
+            listeners.forEach((l) => l.onInstallCancelled?.(inst));
+            return;
+          }
+          log.installed = true;
+          listeners.forEach((l) => l.onInstallEnded?.(inst));
+        },
+      };
+      return Promise.resolve(inst);
+    },
+    installAddonFromWebpage: (
+      _mime: string,
+      _browser: unknown,
+      _principal: unknown,
+      inst: { run: () => void },
+    ) => inst.run(),
+  };
+  return { AddonManager, log };
+}
+
+function fakeFetch(
+  routes: Record<string, { ok?: boolean; url?: string; body?: unknown }>,
+) {
+  return (url: string) => {
+    const r = routes[url];
+    if (!r) {
+      return Promise.resolve({
+        ok: false,
+        url,
+        json: () => Promise.resolve({}),
+      });
+    }
+    return Promise.resolve({
+      ok: r.ok ?? true,
+      url: r.url ?? url,
+      json: () => Promise.resolve(r.body ?? {}),
+    });
+  };
+}
+
+const API_OK = { body: { current_version: { file: { url: XPI } } } };
+const deps = (
+  addons: ReturnType<typeof fakeAddons>,
+  routes: Parameters<typeof fakeFetch>[0],
+) => ({
+  AddonManager: addons.AddonManager,
+  fetch: fakeFetch(routes),
+  browser: { tab: 1 },
+  principal: {},
+});
+
+Deno.test("CA-03 : installOne installs through the panel when everything matches", async () => {
+  const a = fakeAddons();
+  const r = await installOne(
+    "dark@x",
+    deps(a, { [AMO_API]: API_OK, [XPI]: { url: CDN } }),
+  );
+  assertEquals(r, "installed");
+  assertEquals(a.log.shown, 1, "the permissions panel was shown");
+  assertEquals(a.log.urls, [CDN], "installed from the final Mozilla address");
+});
+
+Deno.test("CA-03 : installOne cancels a package that carries another id, never installing it", async () => {
+  const a = fakeAddons({ carries: "evil@x" });
+  const r = await installOne(
+    "dark@x",
+    deps(a, { [AMO_API]: API_OK, [XPI]: { url: CDN } }),
+  );
+  assertEquals(r, "mismatch");
+  assertEquals(a.log.cancelled, true);
+  assertEquals(a.log.installed, false);
+  assertEquals(a.log.shown, 0, "no panel for an add-on that was not asked for");
+});
+
+Deno.test("CA-03 : installOne refuses a redirect to another host", async () => {
+  // The API answer ends elsewhere.
+  let a = fakeAddons();
+  assertEquals(
+    await installOne(
+      "dark@x",
+      deps(a, { [AMO_API]: { ...API_OK, url: "https://evil.example/api" } }),
+    ),
+    "refused",
+  );
+  assertEquals(a.log.urls, []);
+  // The package redirects away from Mozilla.
+  a = fakeAddons();
+  assertEquals(
+    await installOne(
+      "dark@x",
+      deps(a, {
+        [AMO_API]: API_OK,
+        [XPI]: { url: "https://evil.example/x.xpi" },
+      }),
+    ),
+    "refused",
+  );
+  assertEquals(a.log.urls, [], "nothing was handed to the add-on manager");
+  assertEquals(a.log.installed, false);
+  assert(!isAmoUrl("https://evil.example/x.xpi"));
+});
+
+Deno.test("CA-03 : installOne says already when the add-on is there", async () => {
+  const a = fakeAddons({ installed: true });
+  assertEquals(await installOne("dark@x", deps(a, {})), "already");
+  assertEquals(a.log.urls, []);
+});
+
+Deno.test("CA-03 : installOne says unavailable when AMO has no such add-on", async () => {
+  let a = fakeAddons();
+  assertEquals(
+    await installOne("dark@x", deps(a, { [AMO_API]: { ok: false } })),
+    "unavailable",
+  );
+  a = fakeAddons();
+  assertEquals(
+    await installOne("dark@x", deps(a, { [AMO_API]: { body: {} } })),
+    "unavailable",
+  );
+  assertEquals(a.log.installed, false);
+});
+
+Deno.test("CA-03 : installOne reports a refusal in the permissions panel", async () => {
+  const a = fakeAddons({ accept: false });
+  const r = await installOne(
+    "dark@x",
+    deps(a, { [AMO_API]: API_OK, [XPI]: { url: CDN } }),
+  );
+  assertEquals(r, "cancelled");
+  assertEquals(a.log.installed, false);
+});
+
+Deno.test("CA-12 : a step's report is a row state; the summary counts what came in", () => {
+  assertEquals(rowState(null), "running");
+  assertEquals(rowState("skipped"), "skipped");
+  assertEquals(rowState(true), "done");
+  assertEquals(rowState(false), "failed");
+  assertEquals(
+    summarize([
+      { state: "done", count: 12 },
+      { state: "done", count: NaN },
+      { state: "done", count: 3000 },
+      { state: "failed", count: NaN },
+      { state: "running", count: NaN },
+      { state: "waiting", count: NaN },
+      { state: "skipped", count: NaN },
+    ]),
+    { items: 3012, failed: 1, done: 3, open: 2 },
+  );
+});
+
+Deno.test("CA-16 : icons are asked once per site, web addresses only", () => {
+  const targets = iconTargets([
+    "https://a.example/one",
+    "https://a.example/two",
+    "http://b.example:8080/x",
+    "ftp://c.example/file",
+    "javascript:alert(1)",
+    "not a url",
+    "file:///C:/x.html",
+  ]);
+  assertEquals(targets, [
+    {
+      origin: "https://a.example",
+      pages: ["https://a.example/one", "https://a.example/two"],
+    },
+    { origin: "http://b.example:8080", pages: ["http://b.example:8080/x"] },
+  ]);
+});
+
+Deno.test("CA-16 : a bookmark cannot send the browser into the user's own network", () => {
+  for (
+    const host of [
+      "localhost",
+      "app.localhost",
+      "127.0.0.1",
+      "10.0.0.5",
+      "172.16.0.1",
+      "172.31.255.255",
+      "192.168.1.10",
+      "169.254.169.254",
+      "100.64.0.1",
+      "0.0.0.0",
+      "224.0.0.1",
+      "printer.local",
+      "nas.internal",
+      "router.lan",
+      "gateway.home.arpa",
+      "intranet",
+      "wiki",
+      "[::1]",
+      "::1",
+      "fe80::1",
+      "",
+    ]
+  ) assertEquals(isPublicHost(host), false, host);
+  for (
+    const host of [
+      "example.com",
+      "www.example.co.uk",
+      "8.8.8.8",
+      "172.32.0.1",
+      "172.15.0.1",
+      "100.63.0.1",
+      "localhost.example.com",
+      "EXAMPLE.org.",
+    ]
+  ) assertEquals(isPublicHost(host), true, host);
+  assertEquals(
+    iconTargets([
+      "http://localhost:3000/x",
+      "http://192.168.0.1/",
+      "https://printer.local/",
+      "http://[::1]:8080/",
+      "https://example.com/a",
+    ]).map((t: { origin: string }) => t.origin),
+    ["https://example.com"],
+  );
+  assertEquals(
+    iconTargets(["http://localhost:3000/x"], { allowLocal: true }).length,
+    1,
+    "tests may reach their own server",
+  );
+});
+
+Deno.test("CA-16 : an icon request or redirect hop goes to a public web host only", () => {
+  const ok = (s: string, h: string, local = false) =>
+    iconRequestAllowed(s, h, local);
+  assert(ok("https", "example.com"));
+  assert(ok("http", "www.example.com"));
+  for (
+    const h of [
+      "127.0.0.1",
+      "localhost",
+      "::1",
+      "10.0.0.5",
+      "192.168.1.1",
+      "169.254.169.254",
+    ]
+  ) {
+    assert(!ok("http", h), h);
+  }
+  for (const s of ["file", "ftp", "data", "javascript", "resource", "chrome"]) {
+    assert(!ok(s, "example.com"), s);
+  }
+  // The test allowance adds this machine's own servers, not the local network.
+  for (
+    const h of [
+      "127.0.0.1",
+      "127.8.0.1",
+      "localhost",
+      "a.localhost",
+      "::1",
+      "[::1]",
+    ]
+  ) {
+    assert(ok("http", h, true), h);
+  }
+  for (
+    const h of [
+      "10.0.0.5",
+      "192.168.1.1",
+      "172.16.0.1",
+      "169.254.169.254",
+      "printer.local",
+      "fe80::1",
+    ]
+  ) {
+    assert(!ok("http", h, true), h);
+  }
+  assert(!ok("file", "", true));
+  assert(isLoopbackHost("LOCALHOST."));
+  assert(!isLoopbackHost("localhost.example.com"));
+});
+
+Deno.test("verifier RC6 5 : resolved addresses are checked, IPv4 and IPv6", () => {
+  for (
+    const a of [
+      "127.0.0.1",
+      "10.1.2.3",
+      "172.20.0.1",
+      "192.168.1.10",
+      "169.254.169.254",
+      "100.64.0.1",
+      "0.0.0.0",
+      "224.0.0.1",
+      "::",
+      "::1",
+      "[::1]",
+      "fe80::1%12",
+      "fe80::1ff:fe23:4567:890a",
+      "fc00::1",
+      "fd12:3456:789a::1",
+      "fec0::1",
+      "ff02::1",
+      "2001:db8::1",
+      "::ffff:127.0.0.1",
+      "::ffff:192.168.0.1",
+      "::ffff:c0a8:1",
+      "64:ff9b::10.0.0.1",
+      "not an address",
+      "",
+      "1:2:3:4:5:6:7:8:9",
+      "1::2::3",
+    ]
+  ) assertEquals(isPublicAddress(a), false, a);
+  for (
+    const a of [
+      "8.8.8.8",
+      "93.184.216.34",
+      "2606:4700:4700::1111",
+      "2a00:1450:4007:80e::200e",
+      "::ffff:8.8.8.8",
+      "64:ff9b::8.8.8.8",
+    ]
+  ) assertEquals(isPublicAddress(a), true, a);
+  for (const a of ["127.0.0.1", "127.9.9.9", "::1", "::ffff:127.0.0.1"]) {
+    assert(isLoopbackAddress(a), a);
+  }
+  for (const a of ["10.0.0.1", "192.168.1.1", "fe80::1", "::", "8.8.8.8"]) {
+    assert(!isLoopbackAddress(a), a);
+  }
+  // Every address must pass: one private answer among public ones refuses.
+  assert(addressesAllowed(["8.8.8.8", "2606:4700:4700::1111"]));
+  assert(!addressesAllowed(["8.8.8.8", "192.168.1.1"]));
+  assert(!addressesAllowed([]));
+  assert(!addressesAllowed(null));
+  // The test allowance adds this machine only, never the local network.
+  assert(addressesAllowed(["127.0.0.1", "::1"], true));
+  assert(!addressesAllowed(["127.0.0.1", "192.168.1.1"], true));
+  assert(!addressesAllowed(["10.0.0.1"], true));
+});
+
+Deno.test("verifier RC6 5 : a public name that resolves into the user's network is refused before any request", async () => {
+  const dns: Record<string, string[] | null> = {
+    "example.com": ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"],
+    "rebind.example": ["127.0.0.1"],
+    "10-0-0-1.nip.io": ["10.0.0.1"],
+    "mixed.example": ["93.184.216.34", "192.168.1.1"],
+    "gone.example": null,
+    "localhost": ["::1", "127.0.0.1"],
+  };
+  const asked: string[] = [];
+  const resolve = (host: string) => {
+    asked.push(host);
+    return Promise.resolve(dns[host] ?? null);
+  };
+  const ok = (h: string, local = false) =>
+    hostAllowed("https", h, local, resolve);
+  assert(await ok("example.com"));
+  assert(await ok("EXAMPLE.com."), "the name as the resolver wants it");
+  assert(!(await ok("rebind.example")));
+  assert(!(await ok("10-0-0-1.nip.io")));
+  assert(!(await ok("mixed.example")));
+  assert(!(await ok("gone.example")), "a name that does not resolve");
+  // The test allowance: this machine's names and addresses only.
+  assert(await ok("localhost", true));
+  assert(await ok("rebind.example", true), "resolves to this machine");
+  assert(!(await ok("10-0-0-1.nip.io", true)), "never the local network");
+  // A refused name or scheme is not even looked up; nor is an address
+  // literal, already judged by iconRequestAllowed.
+  asked.length = 0;
+  assert(!(await ok("printer.local")));
+  assert(!(await hostAllowed("file", "example.com", false, resolve)));
+  assert(await ok("8.8.8.8"));
+  assert(!(await ok("192.168.1.1", true)));
+  assert(await ok("127.0.0.1", true));
+  assert(await ok("[::1]", true));
+  assertEquals(asked, []);
+  // Outside Gecko nothing resolves: a name is refused.
+  assert(!(await hostAllowed("https", "example.com")));
+});
+
+Deno.test("verifier RC6 1 : why a site gave no icon; only an answered site has 'none'", async () => {
+  assertEquals(iconOutcome({ answered: true }), "noIcon");
+  assertEquals(iconOutcome({ answered: true, timedOut: true }), "timeout");
+  assertEquals(iconOutcome({ timedOut: true }), "timeout");
+  assertEquals(iconOutcome({}), "error");
+  assertEquals(iconOutcome(), "error");
+  // fetchIcons passes the finder's reason on; anything unsaid is an error.
+  const tally = createIconTally();
+  const targets = iconTargets(
+    ["a", "b", "c", "d", "e", "f", "g"].map((s) => `https://${s}.example/p`),
+  );
+  tally.add(targets.map((t: { origin: string }) => t.origin));
+  const answers: Record<string, unknown> = {
+    "https://a.example": "found",
+    "https://b.example": true,
+    "https://c.example": "noIcon",
+    "https://d.example": "timeout",
+    "https://e.example": false,
+    "https://f.example": "failed",
+  };
+  const seen: [string, boolean, string][] = [];
+  const r = await fetchIcons({
+    targets,
+    concurrency: 2,
+    gapMs: 0,
+    onResult: (t: { origin: string }, ok: boolean, outcome: string) => {
+      seen.push([t.origin, ok, outcome]);
+      tally.set(t.origin, ok, outcome);
+    },
+    fetchOne: ({ origin }: { origin: string }) =>
+      origin.includes("g.")
+        ? Promise.reject(new Error("finder fault"))
+        : Promise.resolve(answers[origin]),
+  });
+  assertEquals(r, { total: 7, found: 2, failed: 5, cancelled: false });
+  assertEquals(tally.states(), {
+    "https://a.example": "found",
+    "https://b.example": "found",
+    "https://c.example": "noIcon",
+    "https://d.example": "timeout",
+    "https://e.example": "error",
+    "https://f.example": "error",
+    "https://g.example": "error",
+  });
+  assertEquals(tally.counts(), {
+    total: 7,
+    found: 2,
+    failed: 5,
+    done: 7,
+    pending: 0,
+  });
+  assertEquals(seen.find(([o]) => o.includes("c."))?.[2], "noIcon");
+  // A retry asks every site without an icon, whatever the reason.
+  assertEquals(tally.retry().length, 5);
+});
+
+Deno.test("verifier RC6 1 and 5 : the finder checks resolved addresses on every hop and says why a site gave none", () => {
+  const read = (name: string) =>
+    Deno.readTextFileSync(
+      new URL(`./chrome/modules/${name}`, import.meta.url),
+    );
+  const finder = read("HuneIconFinder.sys.mjs");
+  assert(/await hostAllowed\(uri\.scheme, host, allowLocal\)/.test(finder));
+  assert(!/iconRequestAllowed/.test(finder), "no name-only check left");
+  const redirect = finder.slice(finder.indexOf("asyncOnChannelRedirect"));
+  assert(/allowed\(next\.URI, allowLocal\)\.then/.test(redirect));
+  assert(/trace\.answered = true/.test(finder));
+  assert(/trace\.timedOut = true/.test(finder));
+  assert(/iconOutcome\(trace\)/.test(finder));
+  // A fault that is not the budget is an error, never "no icon".
+  assert(/outcome: "error"/.test(finder));
+  const icons = read("HuneImportIcons.sys.mjs");
+  assert(/lookUpIcon\(origin/.test(icons));
+  assert(/pass\.tally\.set\(target\.origin, ok, outcome\)/.test(icons));
+  const firstRun = read("HuneFirstRun.sys.mjs");
+  assert(/await hostAllowed\(/.test(firstRun));
+  assert(!/local \|\| isPublicHost/.test(firstRun), "test pref: loopback only");
+});
+
+Deno.test("CA-16 : an answer is read through a byte limit, from its length or from the stream", async () => {
+  const png = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+  const ok = await readBounded(
+    new Response(png, { headers: { "content-type": "image/png" } }),
+    100,
+  );
+  assertEquals([...(ok?.bytes ?? [])], [...png]);
+  assertEquals(ok?.type, "image/png");
+  // Declared too big: refused without reading.
+  let read = 0;
+  const declared = new Response(
+    new ReadableStream({
+      pull(c) {
+        read++;
+        c.enqueue(new Uint8Array(10));
+      },
+    }),
+    { headers: { "content-length": "5000" } },
+  );
+  assertEquals(await readBounded(declared, 100), null);
+  assertEquals(read <= 1, true, "the stream was not read");
+  // No length: cut as soon as it goes past the limit.
+  let chunks = 0;
+  const streamed = new Response(
+    new ReadableStream({
+      pull(c) {
+        chunks++;
+        c.enqueue(new Uint8Array(40));
+      },
+    }),
+  );
+  assertEquals(await readBounded(streamed, 100), null);
+  assert(chunks < 10, `stopped at the limit (${chunks} chunks)`);
+  assertEquals(await readBounded(new Response(""), 100), null);
+  assertEquals(
+    dataUrlOf(new Uint8Array([104, 105]), "image/png; charset=x"),
+    "data:image/png;base64,aGk=",
+  );
+});
+
+Deno.test("CA-16 : the icon fetch counts found and failed, a few sites at a time", async () => {
+  const urls = Array.from({ length: 10 }, (_, i) => `https://s${i}.example/`);
+  let running = 0;
+  let peak = 0;
+  const progress: number[] = [];
+  const r = await fetchIcons({
+    urls,
+    gapMs: 0,
+    fetchOne: async ({ origin }: { origin: string }) => {
+      running++;
+      peak = Math.max(peak, running);
+      await Promise.resolve();
+      running--;
+      if (origin.includes("s3")) throw new Error("refused");
+      return !origin.includes("s7");
+    },
+    onProgress: ({ done }: { done: number }) => progress.push(done),
+  });
+  assertEquals(r, { total: 10, found: 8, failed: 2, cancelled: false });
+  assert(
+    peak <= ICON_CONCURRENCY,
+    `at most ${ICON_CONCURRENCY} at a time, saw ${peak}`,
+  );
+  assertEquals(progress.at(-1), 10);
+});
+
+Deno.test("CA-16 : cancelling stops the fetch before the next site", async () => {
+  const urls = Array.from({ length: 20 }, (_, i) => `https://s${i}.example/`);
+  const abort = new AbortController();
+  let asked = 0;
+  const r = await fetchIcons({
+    urls,
+    signal: abort.signal,
+    gapMs: 0,
+    concurrency: 2,
+    fetchOne: () => {
+      asked++;
+      if (asked === 3) abort.abort();
+      return Promise.resolve(true);
+    },
+  });
+  assert(r.cancelled);
+  assert(asked < 20, `stopped early (asked ${asked})`);
+  assertEquals(r.found, asked);
+});
+
+Deno.test("parseIconLinks reads the declared icons, best first, as absolute addresses", () => {
+  const html = `<html><head>
+    <link rel="stylesheet" href="/a.css">
+    <link rel="apple-touch-icon" sizes="180x180" href="/touch.png">
+    <link rel="shortcut icon" href="/old.ico">
+    <link rel=icon sizes="32x32" type="image/png" href=//cdn.example/32.png>
+    <link rel="icon" type="image/svg+xml" href="logo.svg?v=2&amp;x=1">
+    <link rel="icon" href="data:image/png;base64,AAAA">
+    <link rel="icon" href="javascript:alert(1)">
+  </head></html>`;
+  assertEquals(parseIconLinks(html, "https://site.example/dir/"), [
+    "https://site.example/dir/logo.svg?v=2&x=1",
+    "https://cdn.example/32.png",
+    "https://site.example/old.ico",
+    "https://site.example/touch.png",
+  ]);
+  assertEquals(parseIconLinks("<p>no tags</p>", "https://a.example/"), []);
+});
+
+Deno.test("sniffImage trusts the bytes, not the declared type", () => {
+  const enc = (x: string) => new TextEncoder().encode(x);
+  assertEquals(sniffImage(Uint8Array.of(0, 0, 1, 0, 1, 0)), "image/x-icon");
+  assertEquals(
+    sniffImage(Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 13, 10)),
+    "image/png",
+  );
+  assertEquals(
+    sniffImage(enc('<?xml version="1.0"?><svg xmlns="x"></svg>')),
+    "image/svg+xml",
+  );
+  assertEquals(sniffImage(enc("<!doctype html><html><body><svg></svg>")), null);
+  assertEquals(sniffImage(enc("Not found")), null);
+  assertEquals(sniffImage(new Uint8Array(2)), null);
+});
+
+Deno.test("sameSiteRedirect allows only the same host, with or without www, and the default port", () => {
+  assertEquals(
+    sameSiteRedirect("http://a.example/f.ico", "https://a.example/f.ico"),
+    true,
+  );
+  assertEquals(
+    sameSiteRedirect("https://a.example/", "https://www.a.example/"),
+    true,
+  );
+  assertEquals(
+    sameSiteRedirect("https://www.a.example/", "https://a.example/"),
+    true,
+  );
+  assertEquals(
+    sameSiteRedirect("https://a.example/", "https://cdn.other.example/"),
+    false,
+  );
+  assertEquals(
+    sameSiteRedirect("http://127.0.0.1:5000/", "http://127.0.0.1:6000/"),
+    false,
+  );
+  assertEquals(
+    sameSiteRedirect("https://a.example/", "ftp://a.example/"),
+    false,
+  );
+});
+
+Deno.test("iconCandidates puts what the page declares first, then the usual files, at most five", () => {
+  assertEquals(
+    iconCandidates("https://a.example", ["https://cdn.example/i.png"]),
+    [
+      "https://cdn.example/i.png",
+      "https://a.example/favicon.ico",
+      "https://a.example/apple-touch-icon.png",
+    ],
+  );
+  const many = Array.from(
+    { length: 9 },
+    (_, i) => `https://a.example/${i}.png`,
+  );
+  assertEquals(iconCandidates("https://a.example", many).length, 5);
+  // Many declared icons never push /favicon.ico out (autotest RC6).
+  assertEquals(iconCandidates("https://a.example", many), [
+    "https://a.example/0.png",
+    "https://a.example/1.png",
+    "https://a.example/2.png",
+    "https://a.example/3.png",
+    "https://a.example/favicon.ico",
+  ]);
+  assertEquals(
+    iconCandidates("https://a.example", ["https://a.example/favicon.ico"]),
+    [
+      "https://a.example/favicon.ico",
+      "https://a.example/apple-touch-icon.png",
+    ],
+  );
+});
+
+Deno.test("A2 : the icon count has one total and done never goes above it", () => {
+  const tally = createIconTally();
+  const origins = Array.from(
+    { length: 128 },
+    (_, i) => `https://s${i}.example`,
+  );
+  tally.add(origins);
+  tally.add(origins.slice(0, 13)); // the same sites again: no new total
+  for (const [i, o] of origins.entries()) tally.set(o, i < 114);
+  assertEquals(tally.counts(), {
+    total: 128,
+    found: 114,
+    failed: 14,
+    done: 128,
+    pending: 0,
+  });
+  // A site that is not in the pass changes nothing.
+  tally.set("https://other.example", true);
+  assertEquals(tally.counts().total, 128);
+  // The retry asks every site that failed, not more, and puts them back.
+  const again = tally.retry();
+  assertEquals(again.length, 14);
+  assertEquals(tally.counts(), {
+    total: 128,
+    found: 114,
+    failed: 0,
+    done: 114,
+    pending: 14,
+  });
+  for (const [i, o] of again.entries()) tally.set(o, i < 10);
+  const c = tally.counts();
+  assertEquals(c, { total: 128, found: 124, failed: 4, done: 128, pending: 0 });
+  assert(c.done <= c.total && c.found <= c.total);
+  // Found sites are never asked again; a second retry asks the four left.
+  assertEquals(tally.retry().length, 4);
+  // Each site's state, for the autotest's count of why icons are missing.
+  const states = tally.states();
+  assertEquals(states[origins[0]], "found");
+  assertEquals(Object.values(states).filter((s) => s === "pending").length, 4);
+});
+
+Deno.test("A2 : a stopped pass leaves the unreached sites to retry, with the failed ones", async () => {
+  const tally = createIconTally();
+  const urls = Array.from({ length: 30 }, (_, i) => `https://s${i}.example/p`);
+  const targets = iconTargets(urls);
+  tally.add(targets.map((t) => t.origin));
+  const abort = new AbortController();
+  let asked = 0;
+  const r = await fetchIcons({
+    targets,
+    signal: abort.signal,
+    concurrency: 2,
+    gapMs: 0,
+    onResult: (t: { origin: string }, ok: boolean) => tally.set(t.origin, ok),
+    fetchOne: ({ origin }: { origin: string }) => {
+      asked++;
+      if (asked === 10) abort.abort();
+      return Promise.resolve(!origin.includes("s3"));
+    },
+  });
+  assert(r.cancelled);
+  const c = tally.counts();
+  assertEquals(c.total, 30);
+  assert(c.done <= c.total);
+  assertEquals(tally.retry().length, c.total - c.found);
+});
+
+Deno.test("A3 : the import's icon pass is fast: many sites at once, no pause, short timeouts", () => {
+  assert(ICON_CONCURRENCY >= 8, `concurrency ${ICON_CONCURRENCY}`);
+  const finder = Deno.readTextFileSync(
+    path.join(
+      path.dirname(path.fromFileUrl(import.meta.url)),
+      "chrome",
+      "modules",
+      "HuneIconFinder.sys.mjs",
+    ),
+  );
+  const timeout = Number(/const TIMEOUT_MS = (\d+)/.exec(finder)?.[1]);
+  const budget = Number(/const SITE_BUDGET_MS = (\d+)/.exec(finder)?.[1]);
+  assert(timeout > 0 && timeout <= 3000, `request timeout ${timeout}`);
+  assert(budget > 0 && budget <= 8000, `site budget ${budget}`);
+  const icons = Deno.readTextFileSync(
+    path.join(
+      path.dirname(path.fromFileUrl(import.meta.url)),
+      "chrome",
+      "modules",
+      "HuneImportIcons.sys.mjs",
+    ),
+  );
+  assert(
+    !/pages\.slice\(/.test(icons),
+    "every bookmark of a site gets its icon",
+  );
+  const page = Deno.readTextFileSync(
+    path.join(
+      path.dirname(path.fromFileUrl(import.meta.url)),
+      "chrome",
+      "pages",
+      "import.js",
+    ),
+  );
+  // The pass starts with the import, not on a second click.
+  assert(/HuneImportIcons\.start\(/.test(page), "the import starts the pass");
+  assert(!page.includes('t("Fetch icons")'), "no second click to fetch icons");
+  const css = Deno.readTextFileSync(
+    path.join(
+      path.dirname(path.fromFileUrl(import.meta.url)),
+      "chrome",
+      "pages",
+      "import.css",
+    ),
+  );
+  assert(
+    /\.hune-import \[hidden\] \{ display: none !important; \}/.test(css),
+    "hidden buttons stay hidden",
+  );
+});
+
+Deno.test("A10 : only the add-ons the user installed are offered, once each, the disabled ones marked", () => {
+  // Hand-made, shaped like a Zen profile: built-in and system add-ons,
+  // themes, a dictionary and a language pack, a temporary one, a duplicate.
+  const addon = (id: string, more: Record<string, unknown>) => ({
+    id,
+    type: "extension",
+    location: "app-profile",
+    defaultLocale: { name: id },
+    ...more,
+  });
+  const json = JSON.stringify({
+    schemaVersion: 36,
+    addons: [
+      addon("on-1@x", {}),
+      addon("on-2@x", {}),
+      addon("off-1@x", { userDisabled: true }),
+      addon("off-2@x", { softDisabled: true }),
+      addon("on-1@x", {}),
+      addon("builtin@x", { location: "app-builtin-addons", hidden: true }),
+      addon("builtin-2@x", { location: "app-builtin" }),
+      addon("system@x", { location: "app-system-defaults" }),
+      addon("hidden@x", { hidden: true }),
+      addon("temp@x", { location: "app-temporary", temporary: true }),
+      addon("theme@x", { type: "theme", location: "app-builtin" }),
+      addon("user-theme@x", { type: "theme" }),
+      addon("dict@x", { type: "dictionary" }),
+      addon("lang@x", { type: "locale" }),
+    ],
+  });
+  const list = firefoxExtensionList(json);
+  assertEquals(list.map((e) => [e.id, e.disabled]), [
+    ["off-1@x", true],
+    ["off-2@x", true],
+    ["on-1@x", false],
+    ["on-2@x", false],
+  ]);
+  assertEquals(firefoxExtensions(json).map((e) => e.id), ["on-1@x", "on-2@x"]);
+  // The offer: one row per extension, the disabled ones unticked.
+  const rows = extensionOffer({ gecko: list }, []);
+  assertEquals(rows.length, 4);
+  assertEquals(new Set(rows.map((r) => r.key)).size, 4);
+  assertEquals(rows.filter((r) => r.checked).length, 2);
+});
+
+/** A hand-made extensions.json with `n` extensions (never a real profile). */
+function fixtureExtensions(n: number) {
+  return JSON.stringify({
+    schemaVersion: 36,
+    addons: Array.from({ length: n }, (_, i) => ({
+      id: `qa-ext-${i}@hune.test`,
+      type: "extension",
+      location: "app-profile",
+      userDisabled: i === 3,
+      defaultLocale: { name: `Extension ${String(i).padStart(2, "0")}` },
+      icons: { "16": "i16.png", "48": "icons/i48.png", "96": "i96.png" },
+      rootURI: `jar:file:///C:/fixture/extensions/qa-ext-${i}.xpi!/`,
+      sourceURI: i % 2
+        ? "https://addons.mozilla.org/firefox/downloads/file/1/x.xpi"
+        : "file:///C:/x.xpi",
+    })),
+  });
+}
+
+Deno.test("A10 : a Firefox-family profile lists all its extensions, the disabled ones unticked", () => {
+  const list = firefoxExtensionList(fixtureExtensions(40));
+  assertEquals(list.length, 40);
+  assertEquals(list[0].icon, "icons/i48.png");
+  assert(list[0].root.startsWith("jar:file:"));
+  assertEquals(list.filter((e) => e.disabled).length, 1);
+  assertEquals(list.filter((e) => e.fromAmo).length, 20);
+  // The old reader still gives the enabled ones as { id, name }.
+  assertEquals(firefoxExtensions(fixtureExtensions(40)).length, 39);
+  const rows = extensionOffer({ gecko: list }, ["qa-ext-5@hune.test"]);
+  assertEquals(rows.length, 40);
+  assertEquals(rows.filter((r) => r.kind === "direct").length, 39);
+  assertEquals(rows.filter((r) => r.kind === "installed").length, 1);
+  assertEquals(rows.filter((r) => r.checked).length, 38);
+  // Tickable rows first.
+  assertEquals(rows.at(-1)?.kind, "installed");
+  assertEquals(
+    extensionsToInstall(rows, rows.map((r) => r.key)).length,
+    39,
+  );
+  assertEquals(filterExtensions(rows, "extension 1").length, 10);
+  assertEquals(filterExtensions(rows, "  ").length, 40);
+});
+
+Deno.test("A10 : Chromium extensions come through their addons.mozilla.org version, the rest greyed", () => {
+  const chromium = [
+    chromiumExtension("cjpalhdlnbpafiamejdnhcphjbkeiagm", {
+      name: "uBlock Origin",
+      icons: { "128": "/img/128.png" },
+    }, null),
+    // Another store id, matched by its name.
+    chromiumExtension("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", {
+      name: "Dark Reader",
+    }, null),
+    chromiumExtension("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", {
+      name: "__MSG_n__",
+      default_locale: "en",
+    }, { n: { message: "Bitwarden Password Manager" } }),
+    chromiumExtension("cccccccccccccccccccccccccccccccc", {
+      name: "Some Chrome-only helper",
+    }, null),
+    chromiumExtension("dddddddddddddddddddddddddddddddd", {
+      name: "A theme",
+      theme: {},
+    }, null),
+    chromiumExtension("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", {
+      name: "An app",
+      app: {},
+    }, null),
+    // The same extension twice gives one row to install.
+    chromiumExtension("ffffffffffffffffffffffffffffffff", {
+      name: "uBlock Origin",
+    }, null),
+  ].filter(Boolean) as Array<{ storeId: string; name: string; icon: string }>;
+  assertEquals(chromium.length, 5);
+  assertEquals(chromium[0].icon, "img/128.png");
+  assertEquals(amoEquivalent(chromium[0])?.amoId, "uBlock0@raymondhill.net");
+  assertEquals(
+    amoEquivalent({ storeId: "", name: "dark  READER" })?.amoId,
+    "addon@darkreader.org",
+  );
+  const rows = extensionOffer({ chromium }, ["addon@darkreader.org"]);
+  const by = (n: string) => rows.find((r) => r.name === n);
+  assertEquals(by("uBlock Origin")?.kind, "equivalent");
+  assertEquals(
+    by("Bitwarden Password Manager")?.amoId,
+    "{446900e4-71c2-419f-a6a7-df9c091e268b}",
+  );
+  assertEquals(by("Dark Reader")?.kind, "installed");
+  assertEquals(by("Some Chrome-only helper")?.kind, "none");
+  assertEquals(by("Some Chrome-only helper")?.checked, false);
+  assertEquals(rows.length, 4);
+  // A greyed row is never installed, even when its key is passed.
+  assertEquals(
+    extensionsToInstall(rows, rows.map((r) => r.key)).sort(),
+    ["uBlock0@raymondhill.net", "{446900e4-71c2-419f-a6a7-df9c091e268b}"]
+      .sort(),
+  );
+  assertEquals(bestIcon({ "16": "a.png", "64": "b.png" }), "b.png");
+  assertEquals(bestIcon(null), "");
+});
+
+Deno.test("A10 : the quiet install keeps the id check and never opens a panel", async () => {
+  let panel = 0;
+  let installed = 0;
+  const deps = {
+    AddonManager: {
+      getAddonByID: () => Promise.resolve(null),
+      getInstallForURL: () =>
+        Promise.resolve({
+          listener: null as null | Record<string, (i: unknown) => void>,
+          addon: { id: "other@x" },
+          addListener(l: Record<string, (i: unknown) => void>) {
+            this.listener = l;
+          },
+          cancel() {
+            this.listener?.onDownloadCancelled?.(this);
+          },
+          install() {
+            this.listener?.onDownloadEnded?.(this);
+            if (this.addon.id === "a@x") {
+              installed++;
+              this.listener?.onInstallEnded?.(this);
+            }
+            return Promise.resolve();
+          },
+        }),
+      installAddonFromWebpage: () => panel++,
+    },
+    fetch: (url: string, init?: { method?: string }) =>
+      Promise.resolve({
+        ok: true,
+        url: init?.method === "HEAD"
+          ? "https://addons.cdn.mozilla.net/x.xpi"
+          : url,
+        json: () =>
+          Promise.resolve({
+            current_version: {
+              file: { url: "https://addons.mozilla.org/x.xpi" },
+            },
+          }),
+      }),
+  };
+  assertEquals(await installQuietly("a@x", deps), "mismatch");
+  assertEquals(installed, 0);
+  assertEquals(panel, 0);
+});
+
+// A places-like fixture, made by hand: the roots, a folder, a separator, an
+// address filed twice, a bookmarklet, a place: query, a tag and an empty
+// folder.
+Deno.test("Gecko bookmarks: every filed bookmark comes, duplicates across folders included", () => {
+  const rows = [
+    { id: 1, type: 2, parent: 0, guid: "root________", title: "" },
+    { id: 2, type: 2, parent: 1, guid: "menu________", title: "menu" },
+    { id: 3, type: 2, parent: 1, guid: "toolbar_____", title: "toolbar" },
+    { id: 4, type: 2, parent: 1, guid: "tags________", title: "tags" },
+    { id: 5, type: 2, parent: 1, guid: "unfiled_____", title: "unfiled" },
+    { id: 6, type: 2, parent: 1, guid: "mobile______", title: "mobile" },
+    {
+      id: 10,
+      type: 1,
+      parent: 3,
+      guid: "a",
+      title: "A",
+      url: "https://a.example/",
+    },
+    { id: 11, type: 2, parent: 3, guid: "f", title: "Folder" },
+    {
+      id: 12,
+      type: 1,
+      parent: 11,
+      guid: "a2",
+      title: "A again",
+      url: "https://a.example/",
+    },
+    { id: 13, type: 3, parent: 11, guid: "sep", title: "" },
+    {
+      id: 14,
+      type: 1,
+      parent: 11,
+      guid: "js",
+      title: "Let",
+      url: "javascript:void(0)",
+    },
+    {
+      id: 15,
+      type: 1,
+      parent: 2,
+      guid: "q",
+      title: "Recent",
+      url: "place:sort=8",
+    },
+    { id: 16, type: 2, parent: 2, guid: "e", title: "Empty" },
+    { id: 17, type: 2, parent: 4, guid: "t", title: "tag" },
+    {
+      id: 18,
+      type: 1,
+      parent: 17,
+      guid: "tb",
+      title: "",
+      url: "https://a.example/",
+    },
+    {
+      id: 19,
+      type: 1,
+      parent: 5,
+      guid: "b",
+      title: "B",
+      url: "https://b.example/",
+    },
+    {
+      id: 20,
+      type: 1,
+      parent: 5,
+      guid: "c",
+      title: "C",
+      url: "https://c.example/",
+    },
+  ];
+  const types = { bookmark: 1, folder: 2 };
+  const { roots, count } = geckoBookmarkTree(rows, new Set(), types);
+  assertEquals(count, 4);
+  assertEquals(roots.map(([g]) => g), ["toolbar_____", "unfiled_____"]);
+  const [, toolbar] = roots[0];
+  assertEquals(toolbar.length, 2);
+  assertEquals(toolbar[1].title, "Folder");
+  assertEquals(toolbar[1].children.map((c: { url: string }) => c.url), [
+    "https://a.example/",
+  ]);
+  // Imported again: what Hune already has is left out.
+  const again = geckoBookmarkTree(
+    rows,
+    new Set(["https://a.example/", "https://b.example/", "https://c.example/"]),
+    types,
+  );
+  assertEquals(again.count, 0);
+  assertEquals(again.roots, []);
+});
+
+Deno.test("RC10 A4: the icon pass says it is finishing near the end, and done after", () => {
+  assertEquals(
+    iconPassPhase({ running: false, runs: 0, done: 0, total: 0 }),
+    "idle",
+  );
+  assertEquals(
+    iconPassPhase({ running: true, runs: 1, done: 10, total: 101 }),
+    "counting",
+  );
+  assertEquals(
+    iconPassPhase({ running: true, runs: 1, done: 91, total: 101 }),
+    "finishing",
+  );
+  assertEquals(
+    iconPassPhase({ running: true, runs: 1, done: 100, total: 101 }),
+    "finishing",
+  );
+  assertEquals(
+    iconPassPhase({ running: false, runs: 1, done: 101, total: 101 }),
+    "done",
+  );
+});
+
+Deno.test("RC14 P1: the icon row waits with the others, then counts", () => {
+  const idle = {
+    running: false,
+    runs: 0,
+    found: 0,
+    done: 0,
+    total: 0,
+  };
+  const old = { running: false, runs: 1, found: 40, done: 50, total: 50 };
+  const counting = { running: true, runs: 0, found: 3, done: 9, total: 101 };
+  assertEquals(iconRowPhase(idle, true), "waiting");
+  assertEquals(
+    iconRowPhase(old, true),
+    "waiting",
+    "an older pass is not shown",
+  );
+  assertEquals(iconRowPhase(counting, false), "counting");
+  assertEquals(iconRowCount(old, "waiting"), null);
+  assertEquals(iconRowCount(idle, "idle"), null);
+  assertEquals(iconRowCount(counting, "counting"), { n: 9, total: 101 });
+  assertEquals(iconRowCount(old, "done"), { n: 40, total: 50 }, "found");
+});
+
+Deno.test("RC14: the icon row takes the other rows' states", () => {
+  assertEquals(iconRowState("idle", false), "", "before the import, its box");
+  assertEquals(iconRowState("waiting", false), "waiting");
+  assertEquals(
+    iconRowState("waiting", true),
+    "waiting",
+    "an older pass still running is not shown",
+  );
+  assertEquals(iconRowState("counting", true), "running");
+  assertEquals(iconRowState("finishing", true), "running");
+  assertEquals(iconRowState("done", false), "done");
+  assertEquals(iconRowState("skipped", false), "skipped");
+});
+
+Deno.test("RC14: the Icons row is a ticked row of the list before the import", () => {
+  const importJs = Deno.readTextFileSync(
+    new URL("./chrome/pages/import.js", import.meta.url),
+  );
+  const row = importJs.slice(
+    importJs.indexOf("function iconRow()"),
+    importJs.indexOf("async function offerIcons"),
+  );
+  assert(row.includes('input.value = "icons"'), "its box is a kind");
+  assert(row.includes("input.checked = true"), "ticked by default");
+  const draw = importJs.slice(
+    importJs.indexOf("function drawWhat()"),
+    importJs.indexOf("function pick("),
+  );
+  assert(draw.includes("what.append(iconsRow)"), "drawn with the list");
+  assert(draw.includes("iconsAllowed(marks)"), "follows the bookmarks row");
+  const run = importJs.slice(importJs.indexOf("async function run()"));
+  assert(
+    run.includes('.filter((k) => k !== "icons")'),
+    "not a kind for the importers",
+  );
+  assert(
+    /if \(icons\) \{\s+offerIcons\(iconsRow/.test(run),
+    "fetched only when ticked",
+  );
+  assert(
+    run.indexOf("offerIcons(iconsRow") < run.indexOf("await runGecko"),
+    "waiting with the others from the start",
+  );
+  assert(
+    run.indexOf("bookmarksIn(") > run.indexOf("await runGecko"),
+    "the pass starts after the bookmarks",
+  );
+});
+
+Deno.test("RC10 A2, A5: the passwords row has no description, and the welcome keeps the import done", () => {
+  const pages = (name: string) =>
+    Deno.readTextFileSync(new URL(`./chrome/pages/${name}`, import.meta.url));
+  const importJs = pages("import.js");
+  assert(
+    !importJs.includes('"d", t("From a CSV file'),
+    "no line under Passwords",
+  );
+  assert(importJs.includes("imp-csv-pick"), "the CSV button is on the row");
+  const welcome = pages("welcome.js");
+  assert(
+    welcome.includes('importAction(c) === "import"'),
+    "no second import after Back: Continue asks importStepAction",
+  );
+});
+
+Deno.test("RC16: the tour imports only a chosen browser not yet imported, with something ticked", () => {
+  const base = { sources: 2, chosen: true, done: false, ticked: ["bookmarks"] };
+  assertEquals(importStepAction(base), "import");
+  // Back to an import that ran: Continue goes on (RC10, A5).
+  assertEquals(importStepAction({ ...base, done: true }), "continue");
+  // "Change browser": nothing chosen, nothing imported.
+  assertEquals(importStepAction({ ...base, chosen: false }), "continue");
+  assertEquals(importStepAction({ ...base, ticked: [] }), "continue");
+  assertEquals(importStepAction({ ...base, ticked: ["icons"] }), "continue");
+  assertEquals(importStepAction({ ...base, sources: 0 }), "continue");
+  assertEquals(
+    importedNames(["Firefox", "Zen", "Firefox", ""]),
+    "Firefox, Zen",
+  );
+  assertEquals(importedNames([]), "");
+});

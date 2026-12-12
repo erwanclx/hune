@@ -1,0 +1,254 @@
+# Hune on Gecko: portable Windows x64 build.
+#
+# Runs on manual dispatch, when gecko/ci/RUN changes, and on pushes that
+# touch packaging (package.ts, apply.ts, the installer, workflows). Runs
+# superseded by a newer push are cancelled. Every run is logged in
+# gecko/JOURNAL.md.
+#
+# The job does not compile Gecko: it downloads Floorp's prebuilt Firefox
+# runtime (gecko/floorp-runtime.lock.json, sha256 checked), builds Hune's
+# TypeScript UI with Deno, and assembles a portable zip with
+# gecko/hune/package.ts (the same script runs on Linux in the dev session),
+# then the installer from the same folder with gecko/hune/installer.ts
+# (Inno Setup), installed, upgraded and uninstalled silently in the job.
+
+name: "Hune Gecko: Windows portable"
+
+on:
+  workflow_dispatch:
+    inputs:
+      smoke:
+        description: "Start hune.exe headless after packaging (screenshot + profile check)"
+        type: boolean
+        default: true
+      test:
+        description: "Run the full Windows test pass instead (hune-gecko-test.yml)"
+        type: boolean
+        default: false
+      packs:
+        description: "Light package: optional packs out of the package (package.ts --packs, docs/light.md)"
+        type: boolean
+        default: false
+      visual:
+        description: "With test: run the visual bench (false = a faster run, interface untouched)"
+        type: boolean
+        default: true
+      lang:
+        description: "With test: interface language of the visual bench (en-US, fr-FR...)"
+        type: string
+        default: "en-US"
+      qa_only:
+        description: "With test: run only these QA checks, comma separated (empty = all), for a fast run of one fix"
+        type: string
+        default: ""
+      qa_preset:
+        description: "With test: run only an area (ui, zoom, import, pages, urlbar, folders, sidebar, private, theme, system, smoke, flaky)"
+        type: string
+        default: ""
+      installer_bench:
+        description: "Time the installer's run (packing variants, Defender on and off, omni.ja, Firefox's installer) and upload installer-bench"
+        type: boolean
+        default: false
+  push:
+    branches: [gecko]
+    paths:
+      - gecko/ci/RUN
+      - gecko/hune/**
+      - gecko/browser-features/modules/modules/NoranekoStartup.sys.mts
+      - gecko/hune/package.ts
+      - gecko/hune/apply.ts
+      - gecko/hune/installer*
+      - gecko/hune/installer/**
+      - gecko/floorp-runtime.lock.json
+      - .github/workflows/hune-gecko-windows.yml
+      # Notes next to the code do not change the package.
+      - "!gecko/hune/**/*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hune-gecko-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The full test pass, dispatched from here because GitHub only dispatches
+  # workflows that exist on the default branch.
+  test:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test }}
+    uses: ./.github/workflows/hune-gecko-test.yml
+    with:
+      network_seconds: "120"
+      packs: ${{ inputs.packs }}
+      visual: ${{ inputs.visual }}
+      lang: ${{ inputs.lang }}
+      qa_only: ${{ inputs.qa_only }}
+      qa_preset: ${{ inputs.qa_preset }}
+
+  windows-portable:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.test }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: gecko
+    steps:
+      # Off for the build, back on before the smoke tests start Hune.
+      - name: Defender real-time scan off (build)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: .
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+
+      - name: Keep line endings as committed
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with:
+          # .github: hune/release_workflow_test.ts (in check.ts) reads the
+          # workflows.
+          sparse-checkout: |
+            gecko
+            .github
+          persist-credentials: false
+
+      # The smoke tests guard the real browser folders (hune/qa-sandbox.ts).
+      - name: Keep the runner's own Firefox out of the real browser folders
+        continue-on-error: true
+        shell: pwsh
+        run: ./hune/ci/runner-folders.ps1 -Prepare
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+          cache: true
+          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      - name: Cache Firefox runtime and rcedit
+        uses: actions/cache@v4
+        with:
+          path: |
+            gecko/_dist/hune-cache
+            gecko/_tools
+          key: hune-runtime-${{ hashFiles('gecko/floorp-runtime.lock.json') }}-rcedit-2.0.0
+
+      - name: Fetch rcedit (sets the launcher icon and version strings)
+        run: |
+          mkdir -p _tools
+          if [ ! -f _tools/rcedit-x64.exe ]; then
+            curl -fsSL -o _tools/rcedit-x64.exe \
+              https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe
+          fi
+          sha256sum _tools/rcedit-x64.exe
+
+      - name: Install UI dependencies
+        run: deno install
+
+      - name: Build UI and package
+        run: deno run -A hune/package.ts --target windows --rcedit "$(cygpath -w "$PWD/_tools/rcedit-x64.exe")" ${{ inputs.packs && '--packs' || '' }}
+
+      # The folder to copy into the bucket behind hune.packs.baseUrl.
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.packs }}
+        with:
+          name: hune-packs
+          path: gecko/_dist/hune-package/packs
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Read artifact name
+        id: name
+        run: echo "zip=$(cat _dist/hune-package/package-name.txt)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.zip }}
+          path: gecko/_dist/hune-package/${{ steps.name.outputs.zip }}
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+
+      # Inno Setup 6.7.4, pinned by SHA-256, installed for the runner's user
+      # only (no admin), into _tools/inno.
+      - name: Fetch Inno Setup (builds the installer)
+        run: |
+          curl -fsSL -o _tools/innosetup-6.7.4.exe https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          echo "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  _tools/innosetup-6.7.4.exe" | sha256sum -c -
+          pwsh -NoProfile -Command "Start-Process -Wait -FilePath _tools/innosetup-6.7.4.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/NOICONS','/DIR=\"$(cygpath -w "$PWD/_tools/inno")\"'"
+          test -f _tools/inno/ISCC.exe
+
+      - name: Build installer
+        id: setup
+        run: |
+          deno run -A hune/installer.ts --iscc "$(cygpath -w "$PWD/_tools/inno/ISCC.exe")"
+          echo "exe=$(cat _dist/hune-package/installer-name.txt)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.setup.outputs.exe }}
+          path: gecko/_dist/hune-package/${{ steps.setup.outputs.exe }}
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Defender real-time scan on again
+        continue-on-error: true
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $false
+
+      - name: Smoke test (headless start, profile in %APPDATA%\Hune)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.smoke }}
+        run: |
+          deno run -A hune/smoke.ts --target windows --url about:blank
+          cp _dist/hune-smoke/shot.png _dist/hune-smoke/shot-blank.png
+          deno run -A hune/smoke.ts --target windows --url https://example.org/
+
+      - name: Session smoke test (page, settings, console, clean quit)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.smoke }}
+        run: deno run -A hune/session-smoke.ts --target windows
+
+      - name: No Firefox, Mozilla or Floorp text in the built package
+        run: deno run -A hune/strings.ts --check
+
+      - name: Installer smoke test (silent per-user install, registration, upgrade, uninstall)
+        shell: pwsh
+        run: ./hune/installer/smoke.ps1 -Setup "_dist/hune-package/${{ steps.setup.outputs.exe }}" -Packs "_dist/hune-package/packs"
+
+      - name: Checks of Hune's TypeScript (format, lint, types, tests)
+        if: ${{ always() }}
+        run: deno run -A hune/check.ts
+
+      # docs/light.md, "Installer run time". Last, because it repackages the
+      # runtime with --no-omni to time the loose files (the package above is
+      # the omni.ja one, which is what ships).
+      - name: Installer run-time bench
+        if: ${{ inputs.installer_bench }}
+        shell: pwsh
+        run: |
+          $iscc = Join-Path $PWD '_tools/inno/ISCC.exe'
+          $omni = Join-Path $PWD '_dist/bench-omni'
+          Copy-Item -Recurse '_dist/hune-package/windows/Hune' $omni
+          Get-ChildItem $omni/omni.ja, $omni/browser/omni.ja | ForEach-Object { '{0} {1:N1} MB' -f $_.FullName, ($_.Length / 1e6) }
+          deno run -A hune/package.ts --target windows --skip-ui-build --no-omni --rcedit (Join-Path $PWD '_tools/rcedit-x64.exe')
+          ./hune/installer/bench.ps1 -Iscc $iscc -Source (Join-Path $PWD '_dist/hune-package/windows/Hune') -OmniSource $omni -Out _dist/installer-bench
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.installer_bench }}
+        with:
+          name: installer-bench
+          path: gecko/_dist/installer-bench
+          retention-days: 14
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: smoke-test
+          path: |
+            gecko/_dist/hune-smoke
+            gecko/_dist/hune-session-smoke
+          retention-days: 3
+          if-no-files-found: ignore

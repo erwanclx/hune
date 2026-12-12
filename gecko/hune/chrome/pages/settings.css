@@ -1,0 +1,277 @@
+/* Hune settings (about:settings), redesign T4 (design/refonte/03-settings.html).
+ * Tokens from theme/tokens.css, components from ui.css (class="ui" on
+ * <html>); this sheet is the page's layout and the rows of its custom
+ * controls only. */
+
+body {
+  display: block;
+  min-height: 100%;
+  background: var(--page);
+  background-image: none;
+  color: var(--text);
+  font: 400 var(--t-body)/var(--l-body) var(--font-sans);
+}
+
+a {
+  color: inherit;
+  text-decoration-color: color-mix(in srgb, var(--dusk) 60%, transparent);
+  text-underline-offset: 3px;
+}
+
+[hidden] { display: none !important; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+button, select, input { font-family: inherit; }
+button { color: inherit; }
+
+/* ------------------------------------------------------------------ layout */
+
+/* A long section scrolls, a short list of results does not: with a classic
+   scrollbar the centred page moved sideways between the two (RC14, P3). */
+html { scrollbar-gutter: stable; }
+
+.set {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 40px;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 32px 32px 96px;
+}
+
+.set-nav {
+  position: sticky;
+  top: 32px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.set-nav .h {
+  margin: 4px 10px 18px;
+  font: 600 var(--t-xl)/var(--l-xl) var(--font-sans);
+  letter-spacing: -.01em;
+}
+.set-nav .field { margin: 0 0 12px; height: var(--h-md); }
+.set-nav .field input::-moz-search-clear-button { display: none; }
+.set-nav ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.set-nav li.after-sep {
+  margin-top: 11px;
+  padding-top: 11px;
+  box-shadow: inset 0 1px 0 var(--line);
+}
+.set-nav a.it {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--h-md);
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font-size: var(--t-body);
+  text-decoration: none;
+}
+.set-nav a.it svg.i { color: var(--icon); }
+.set-nav a.it:hover { background: var(--hover); }
+.set-nav a.it[aria-current="page"] {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* base.css pulls every <main> up by 6vh (the centred pages): here that put
+   the page title 54 px up and under the card's top edge. It also centres
+   what <main> holds: a short list of search results shrank to its text and
+   drifted to the middle (RC14, P3). Sections, results and "No setting
+   matches" fill the same column. */
+.set-body { min-width: 0; max-width: 680px; margin-top: 0; align-items: stretch; }
+/* A #section link would scroll the section under the page's top padding. */
+.set-body section { scroll-margin-top: 64px; }
+.set-body section > h1 {
+  margin: 4px 0 6px;
+  font: 600 var(--t-xl)/var(--l-xl) var(--font-sans);
+  letter-spacing: -.01em;
+}
+.set-body .lead { margin: 0 0 var(--s-5); color: var(--muted); font-size: var(--t-body); }
+.set-body .list { overflow: visible; }
+.set-body .list > :first-child { border-top-left-radius: var(--r-tile); border-top-right-radius: var(--r-tile); }
+.set-body .list > :last-child { border-bottom-left-radius: var(--r-tile); border-bottom-right-radius: var(--r-tile); }
+.set-body section > .group-title:first-of-type { margin-top: 0; }
+
+/* -------------------------------------------------------------------- rows */
+
+.srow {
+  flex-wrap: wrap;
+  min-height: 56px;
+  padding: 10px var(--s-4);
+  gap: var(--s-4);
+}
+.srow .main { padding: 0; }
+.srow .main .t {
+  font-weight: 500;
+  white-space: normal;
+  overflow: visible;
+}
+.srow .main .d {
+  margin-top: 2px;
+  white-space: normal;
+  overflow: visible;
+}
+.srow .main .d:empty { display: none; }
+.srow.sub { min-height: 44px; padding-inline-start: 44px; }
+.srow.sub .main .t { font-weight: 400; }
+.srow.off { opacity: .5; }
+.srow.bare { padding: 0; min-height: 0; }
+.srow.flash { animation: flash 1.6s var(--ease-soft); }
+@keyframes flash { 0%, 60% { background: var(--press); } 100% { background: transparent; } }
+
+.srow > .panel { flex: 1 0 100%; display: grid; gap: var(--s-3); padding-bottom: var(--s-2); }
+.srow.stack > .main { flex: 1 0 100%; }
+.srow.bare > .panel { padding: 0; }
+/* A bare row draws its own title (About: the logo and "Hune"); the row's
+   label stays for search only, not pressed against the card's top. */
+.srow.bare > .main { display: none; }
+.srow .hint, .hint { color: var(--muted); font-size: var(--t-sm); line-height: var(--l-sm); }
+
+.srow > :is(.btn, .select, .hui-select, .seg, .toggle, .range, .state) { flex: none; }
+.srow .mono, .mono { font-family: var(--font-mono); font-size: 13px; }
+.state { color: var(--muted); font-size: var(--t-sm); }
+
+button.toggle { border: 0; padding: 0; cursor: default; }
+.seg > button { cursor: default; }
+button.btn, select.select { cursor: default; }
+select.select, .hui-select { max-width: 260px; }
+select.select.compact, .hui-select.compact > .select { min-width: 0; height: 28px; border-radius: var(--r-sm); }
+.btn.danger:disabled { opacity: .45; }
+
+input.range { width: 180px; accent-color: var(--accent); }
+input.field {
+  height: var(--h-md);
+  padding: 0 12px;
+  border: 0;
+  outline: none;
+  font: 400 var(--t-ui)/var(--l-ui) var(--font-sans);
+  color: var(--text);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: var(--r-control);
+  min-width: 0;
+}
+input.field:focus { box-shadow: inset 0 0 0 1px var(--focus); }
+input.field.port { width: 88px; flex: none; }
+input.field.number { width: 88px; flex: none; }
+
+.inline-form { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.inline-form input.field:first-child { flex: 1; min-width: 160px; }
+
+/* The engines: one radio row each. */
+button.row.srow {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  cursor: default;
+}
+button.row.srow:hover { background: var(--hover); }
+/* The same plate as every logo (tokens.css, "agent P"). */
+.engine .engine-icon {
+  width: var(--brand-plate-size);
+  height: var(--brand-plate-size);
+  display: grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--brand-plate-radius);
+  background: var(--brand-plate);
+  box-shadow: inset 0 0 0 1px var(--brand-plate-line);
+}
+.engine .engine-icon img { width: var(--brand-plate-glyph); height: var(--brand-plate-glyph); object-fit: contain; }
+.engine .engine-icon img.packaged { width: 100%; height: 100%; }
+.engine .engine-icon.blank { color: var(--brand-plate-letter); font: 600 13px/1 var(--font-sans); }
+.engine .main .t { font-weight: 500; display: flex; align-items: center; gap: 8px; }
+.hit svg.go { transform: rotate(-90deg); color: var(--icon); }
+#results .list { margin-top: var(--s-3); }
+#results mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+#nothing { margin-top: var(--s-4); }
+
+.spaces { display: grid; gap: 2px; }
+.space-line { display: flex; align-items: center; gap: var(--s-3); min-height: var(--h-lg); }
+.space-line .space-name { flex: 1; font-weight: 500; }
+.aliases { display: grid; gap: var(--s-2); }
+.alias-line { display: flex; align-items: center; gap: var(--s-3); }
+.alias-line span { flex: 1; }
+.alias-line input.field { width: 180px; }
+
+.about { display: flex; align-items: center; gap: 16px; padding: 20px 16px; }
+.about b { display: block; font: 600 var(--t-lg)/var(--l-lg) var(--font-sans); }
+.about .d { color: var(--muted); font-size: var(--t-sm); font-family: var(--font-mono); }
+
+/* ------------------------------------------------------- custom controls */
+
+.menu-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 16px; }
+.menu-items .check-line { display: flex; align-items: center; gap: 10px; padding: 6px 4px; font-size: var(--t-ui); }
+
+.awake-sites { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.awake-sites li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--h-md);
+  padding: 0 4px 0 12px;
+  border-radius: var(--r-control);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.awake-add { display: flex; gap: 8px; }
+.awake-add .field { flex: 1; }
+
+.remove {
+  width: var(--h-xs);
+  height: var(--h-xs);
+  flex: none;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: default;
+}
+.remove:hover, .remove:focus-visible { background: var(--hover); color: var(--text); }
+
+.backup-auto, .backup-bar { display: flex; align-items: center; gap: 12px; }
+.backup-auto { justify-content: space-between; }
+.backups { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-radius: var(--r-control); box-shadow: inset 0 0 0 1px var(--line); }
+.backups li { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; }
+.backups li + li { box-shadow: inset 0 1px 0 var(--line); }
+.backups li.empty { display: block; padding: 10px 16px; }
+.backup-text { display: grid; flex: 1; min-width: 0; }
+
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0; font-size: var(--t-ui); }
+.keys dt { color: var(--text-2); }
+.keys dd { margin: 0; }
+.keys-find { margin: var(--s-4) 0 var(--s-2); max-width: 320px; }
+.keys + .group-title, .keys-find + .group-title { margin-top: var(--s-4); }
+.keys .combo, .keys:not(.own-keys) dd { direction: ltr; unicode-bidi: isolate; }
+.own-keys { align-items: center; }
+.own-keys dd { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.own-keys .combo { min-width: 88px; text-align: end; color: var(--text-2); }
+.keys-status { margin: 4px 0; min-height: 1.4em; }
+kbd { font: 500 var(--t-xs)/1 var(--font-mono); color: var(--muted); letter-spacing: .02em; }
+
+.about-line { font-family: var(--font-mono); font-size: 13px; color: var(--text-2); }
+
+@media (max-width: 860px) {
+  .set { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 24px 16px 64px; }
+  .set-nav { position: static; }
+  .set-nav ul { display: flex; flex-wrap: wrap; }
+  .set-nav li.after-sep { margin: 0; padding: 0; box-shadow: none; }
+}

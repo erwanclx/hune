@@ -1,0 +1,973 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// Headless QA of a packaged or installed Hune (PLAN-2026-12-04, part 2).
+// Each check starts Hune with Marionette on a fresh profile, records what
+// it saw in <out>/qa-<check>.json and never stops the others: a failing
+// check is written down, the next one runs.
+//
+//   deno run -A hune/qa.ts --bin <Hune folder> [--out _dist/hune-qa]
+//       [--only pages,onboarding,bookmarks,features,offline,reminder,network]
+//       [--preset ui|zoom|import|pages|urlbar|folders|sidebar|private|theme|
+//                 system|smoke|flaky]   the checks of an area (hune/qa-presets.ts),
+//                       with --only too: both
+//       [--shard k/n]   run shard k of n (0-based) of the checks, balanced
+//                       by hune/qa-weights.json
+//       [--no-retry]    keep a failed check's first result (by default it
+//                       runs once more, alone, after the others: passing
+//                       then, it is recorded as flaky and stays green)
+//       [--langs en-US,fr,de] [--themes day,night] [--network-seconds 120]
+//   deno run -A hune/qa.ts report [--out _dist/hune-qa] [--summary file.md]
+//   deno run -A hune/qa.ts weights [--out _dist/hune-qa]
+//   deno run -A hune/qa.ts step <name> <severity> [--retry] [--out dir] -- <command...>
+//
+// `report` merges every qa-*.json (and the step-*.json the CI workflow
+// writes for its other steps) into <out>/qa-report.json, and appends a
+// Markdown summary (failures, flaky checks, slowest) to the CI job summary.
+// `weights` writes hune/qa-weights.json from the seconds measured in <out>.
+// `step --retry` runs a failed command once more after 15 s.
+//
+// Checks:
+//   pages       Hune's pages and the main about: pages, in each language and
+//               theme: loaded, 0 console errors from Hune, a screenshot.
+//   onboarding  welcome's language follows the system; "nl" falls back to
+//               English pages; the first space is named in the language.
+//   onboarding-fit, import-progress, import-favicons, engines-logos, engines-brands,
+//   onboarding-spaces, onboarding-language   the first launch tour and the
+//               importer (v0.9 P1): every step fits with no scroll, no
+//               native select; an import goes waiting, running, done with
+//               a summary; "Fetch icons" fills imported bookmarks and can
+//               be cancelled; the engines show their logos; the Spaces
+//               step makes the spaces it shows; a language change keeps
+//               the same page.
+//   import-icons-budget, import-extensions, logo-plates, urlbar-loader,
+//   translations-name, private-favicon   RC6 agent P (docs/prd-rc6.md):
+//               the icon pass of an import leaves under 5 % of bookmarks
+//               without an icon; the Extensions step lists, searches and
+//               scrolls 40 extensions; every logo on one plate; the loading
+//               line spans the address field; hune://translations; the
+//               private tab's mark.
+//   test-page   hune://test (component sheet, test builds only) draws every
+//               section and token, day and night, with nothing past the
+//               window's edges (issue 48, hune/qa-testpage.ts).
+//   import-card-ring, private-surfaces   Thomas's test after RC7 (fix-v2):
+//               the import step's chosen browser ringed in the dusk colour,
+//               not a near-white ring at night, hover and keyboard focus
+//               included; every surface of a private window (address field
+//               and results, tab row, menus, find bar, status line, dialogs,
+//               DevTools) dark by day and by night (hune/qa-private.ts).
+//   spaces-rc10, private-spaces   RC10 spaces (docs/prd-rc10.md, B): the
+//               space card's three colours and angle kept on the space, the
+//               glow on its own switch, the New tab row in a blue space's
+//               colour, the slide by direction, a space's last tab closed
+//               leaving the space with a new tab; a private window is night
+//               with no space or day / night control (hune/qa-rc10spaces.ts).
+//   onboarding-rings   the theme, language and search steps ring their chosen
+//               card in the dusk colour too, not near-white at night (X1).
+//   import-names   the import cards show their whole name and profile line at
+//               1135 px, in English, French and German, with no scroll (X1).
+//   long-address   a long address: the sidebar field shows its domain whole, never
+//               under a button; a 600 px window keeps 100 px for the address (X1).
+//   split-handles   the split panes' reorder grips lie in the gap between the panes,
+//               not over the page (X1).
+//   ext-empty-card   hune://extensions with nothing installed: no blank band over its
+//               "No extension yet" text (X1).
+//   bookmarks   no Mozilla default bookmark in a new profile.
+//   features    spaces, Ctrl+K palette, Glance, split view, mods, importer
+//               and the settings (backup of tabs and spaces) work; the
+//               Floorp actors Hune trimmed stay
+//               off web pages and the new tab (docs/light.md).
+//   pages-glow  no radial gradient (glow, stars) behind Hune's pages, day
+//               and night (v0.9 CA-60).
+//   neterror    a refused port shows Hune's error page, day and night, and
+//               its retry button reloads once the server is up (CA-61).
+//   selects     Settings and History draw the themed select, no native one:
+//               its menu opens inside the window, the keyboard picks (CA-10).
+//   routes      each hune:// address typed in the address bar and each
+//               about: page that leads to Hune's opens its page, and the
+//               bar shows hune://<name> (redesign T0).
+//   offline     first start in French with no network: French menus from
+//               the built-in packs, no language-tools request.
+//   reminder    default browser reminder on the 3rd launch only (needs a
+//               copy registered by the installer, else "skipped").
+//   network     hosts contacted in N idle seconds against docs/connections.md.
+//   prefs       hune/prefcheck.ts against the running build (0 differ) and
+//               strict tracking protection on a new profile.
+//   newtab-page the new tab page: its three switches, at most five links, the desert picture
+//   newtab-background  the background picked in Settings reaches the new tab page
+//               and is the same after a restart (CA-73).
+//   newtab      first start in French opens one tab, the welcome tour; the
+//               tour with an import from a hand-made Zen profile; then
+//               Ctrl+T and the New tab button each open a tab, again after
+//               a restart (bugs-coeur B1, B3).
+//   media       switching tab leaves a video playing; switching space
+//               pauses it and music goes on; with the setting off the
+//               video keeps playing (B7).
+//   prelaunch   first web page with Firefox's spare content process on and
+//               off (--prelaunch-rounds sessions each, French): time, blank
+//               pages, memory, a first youtube.com load (B5, #49).
+//   packs       only with --only packs: a copy of the build without the
+//               optional pack files (WebGPU compiler, local AI, DevTools),
+//               then with them put back, then restarted (docs/light.md,
+//               "Optional packs, step 0"). Opens real windows when
+//               GITHUB_ACTIONS is set; not in the CI pass any more: add
+//               `qa.ts --bin <installed> --only packs` as a step of
+//               hune-gecko-test.yml to run it again.
+//   compact-reveal, icons-only-geometry, sidebar-resize, tab-menu-context,
+//   newtab-row, space-menu, menu-hover  the sidebar, compact mode, the tab
+//               and space menus and the menu rows' hover (v0.9 P2, CA-20 to
+//               CA-26, hune/qa-sidebar.ts). compact-reveal and menu-hover
+//               move the real cursor: CI runner only.
+//   folders-rc5, sleep-icon, tab-favicons, launcher-search
+//               RC5 tabs and folders (hune/qa-rc5tabs.ts).
+//   folder-kept, sidebar-rc6, space-editor, tabs-rc6, undo-toast  the
+//               sidebar panel after the RC5 test (RC6, docs/prd-rc6.md B1
+//               to B13, O1 to O4; hune/qa-rc6sidebar.ts).
+//   compact-key Ctrl+B pressed on a page toggles compact mode, and both
+//               Settings pages name it (v0.9 test, defect 2).
+//   rtl-chrome  in Arabic, day and night: the address field is 40 % of
+//               the window or more, nothing past its edges (defect 1).
+//   chrome-align one icon column for the chrome, full and icons only; the
+//               gutter before the page; Ctrl+T's field; the private pill.
+//   folders     tab folders made from the folder button, the tab menu and a
+//               dropped tab; name, colour and icon kept after a restart;
+//               folding, moving, deleting; only in their space; no "group"
+//               in English or French (v0.9 P3, CA-30 to CA-32,
+//               hune/qa-folders.ts).
+//   tab-sleep   a tab unused for the sleep delay goes to sleep with the memory
+//               far below the threshold; the tab in front and a tab used a
+//               moment ago stay awake (v0.9 behaviour test, defect 3,
+//               hune/qa-sleep.ts).
+//   spaces-locale  hot language changes in two spaces keep every tab in its
+//               own space (v0.9 behaviour test, defect 4, hune/qa-spaces.ts).
+//   newtab-links five pages visited once each, with no bookmark, all show as
+//               recent links (RC2 test, defect G, hune/qa-newtab-page.ts).
+//   space-tint  by day each space colour tints the frame visibly and in its
+//               own hue, Work (blue) no longer grey (RC2 test, hune/qa-spaces.ts).
+//   sidebar-right  with the sidebar on the right the field follows the reload
+//               button and the sidebar button sits at the end (RC2 test,
+//               defect J, hune/qa-chrome.ts).
+//   spaces-switcher  one, four and six spaces keep the open space's name whole
+//               to 8 letters or hide it with a tooltip (RC2 test, defect C,
+//               hune/qa-spaces.ts).
+//   site-panel-http  the site panel of a local http page says "not secure",
+//               not "secure" with a lock (v0.9 behaviour test, defect 8,
+//               hune/qa-site.ts).
+//   layout-menu, frame-seamless, startup-theme, bookmarks-layout  the
+//               browser chrome after the RC4 test (RC5, hune/qa-rc5chrome.ts):
+//               one clear translated layout menu; one background behind the
+//               window; the window's scheme follows the theme from the first
+//               frame; the bookmarks bar clear of the card and the sidebar.
+//   ctrlb-cycle, icons-only-return, compact-topbar, sidebar-urlbar,
+//   window-default, resize-gaps, rdm-close, newtab-icon-plate,
+//   favicons-auto, popup-hover, sites-theme  layout and system after the
+//               RC5 test (RC6, agent L, hune/qa-rc6layout.ts): the Ctrl+B
+//               cycle, icons only back after a resize, the compact top bar
+//               card, the address in the sidebar as a tab row, the first
+//               window's width, the gaps at any width, responsive mode
+//               leaving nothing, icon plates at night, icons fetched in the
+//               background, no hover under a menu, pages following the theme.
+//   compact-margins, split-symmetry, folder-corners  geometry after the
+//               RC7 test (hune/qa-geometry.ts): the page card a gap from
+//               every side in each compact mode and back where it was after
+//               a walk through the modes, no strip left by a hidden
+//               bookmarks bar, split panes as symmetric cards,
+//               an open folder's rounded box and its icons-only tile.
+//   urlbar-outline, compact-start, reload-place, icons-motion,
+//   extensions-unpinned, bookmark-icons  the top bar, compact layout,
+//               extensions and favicons after the RC9 test (RC10, agent C,
+//               hune/qa-rc10c.ts): one outline round the address results
+//               and Ctrl+T's smaller field; the bookmarks bar at the page
+//               card in every layout and no sidebar button with the sidebar
+//               hidden; Settings' reload button place; icons only sliding in
+//               and out; no extension pinned; nameless bookmarks square and
+//               a plate only under dark icons at night.
+//   folder-close-keeps, folder-selected, split-layouts  Thomas's RC9 test
+//               (RC10, agent D, hune/qa-rc10d.ts): a folder's tab closed by
+//               the user stays in it asleep, "Delete tab" closes it; one
+//               selected pill in the folder's hue; the split's columns,
+//               rows and grid chooser.
+//   labels-after-toggle, space-arrow, narrow-sidebar, compact-rings,
+//   compact-float  Thomas's RC12 test (RC13, hune/qa-rc13.ts): the
+//               sidebar's words and icons drawn within 500 ms of every
+//               layout switch, real window and cursor on CI (B1); the
+//               icons-only space arrow in the mark's slot (B6); a narrow
+//               window caps the sidebar and folds it under 720 px (B4); one
+//               1 px ring on every compact card (B8); the compact sidebar
+//               pushing or floating (B9).
+//   labels-reveal, folder-plate, folder-band, topbar-push, folder-drop,
+//   history-rule  Thomas's RC13 test (RC14, hune/qa-rc14.ts): the words
+//               drawn every frame as soon as the sidebar has its width (U1);
+//               an open folder one plate in the full sidebar (U2) and one
+//               band in icons only (U3); the top bar pushing the page card
+//               flat (U4); a tab dropped on an open folder goes in (U5); no
+//               rule above the History submenu's first item (U6).
+//   icons-peek  Thomas's RC14 test (hune/qa-rc14.ts): icons only in compact
+//               mode, the column pushing the page is the icons-only
+//               sidebar's box (width, edge, page card, pills) with the same
+//               glow pixels behind it, day, night, right, right to left.
+//   urlbar-panel, folder-pill, folder-fold, sidebar-drag, narrow-state
+//               Thomas's RC14b test (RC15, hune/qa-rc15.ts): one outline
+//               round the Ctrl+T field and its results, the selected row's
+//               fill even and rounded (F1); the selected pill in an open
+//               folder a loose tab's pill (F2a); a folded folder holding the
+//               selected tab one plate with it, every frame (F2b); the sidebar's
+//               edge dragged narrow folds to icons only and pulled brings
+//               it back, never stuck; the narrow-window rule an overlay the
+//               user can always leave (F3).
+//   folder-whole  Thomas's RC15 test (RC16, hune/qa-rc16.ts): a folder in
+//               the full sidebar is one plate, open or folded, read from
+//               painted pixels: every row from a loose pill's start edge to
+//               its end edge with no hole, unbroken down both sides, the
+//               selected pill a loose one; the folder made from the panel's
+//               "New folder" and folded by a click, as Thomas did (shot 74).
+//   ctrltab-ring  the Ctrl+Tab panel and the list of all tabs on the CI screen:
+//               one ring line on each side of the panel, none around the
+//               selected tile, clear of the ring, no halo on the words.
+//   rule-field-gap, rule-hover-status, rule-motion-settles  the checkable
+//               rules of gecko/docs/design-rules.md (hune/qa-rules.ts):
+//               8 px between a field and its neighbour, hover controls
+//               never over a status badge (B7), nothing hidden after its
+//               motion.
+//   rc14-import-icons, rc14-space-wheel, rc14-settings-column  Thomas's
+//               RC13 test, pages (hune/qa-rc14pages.ts): the Icons row a
+//               ticked row of the import list before the import, fetching
+//               after the bookmarks and only when ticked, controls flush
+//               right and the mark in the checkbox's place; the gradient's colour wheel and
+//               its dots; settings results in the section's column.
+//   rc16-tour-close, rc16-import-back  Thomas's RC15 test, first-run tour
+//               (hune/qa-rc16pages.ts): closing the tour's window at the
+//               first step, after a browser is chosen and at the last step
+//               sets Hune up as "Open Hune" would and imports nothing; run
+//               again and closed, the spaces stay; "Change browser" and Back
+//               on the import step, a wrong browser then the right one, each
+//               imported once.
+//   rc17-space-picker, rc17-history-panel, rc17-default-bookmarks,
+//   rc17-site-panel  Thomas's RC16 test, pages (hune/qa-rc17pages.ts): a
+//               colour wheel and a brightness slider wherever the space
+//               card shows its hex field; the History submenu's list down
+//               to its footer with no row cut; no default bookmarks at any
+//               start or from an import; the site panel's shots.
+//   sidebar-drag-live, zoom-pan-select  Thomas's RC15 test (RC16,
+//               hune/qa-rc16.ts): the sidebar's edge dragged narrow folds
+//               to icons only with the button still down and opens again
+//               past the pull distance, no flicker, read and shot mid-drag;
+//               a held press on an enlarged page pans and never selects,
+//               drags or clicks, a plain click and the wheel still work.
+//   rc17-spacing  Thomas's RC16 test (RC17, hune/qa-rc17spacing.ts): the
+//               full sidebar's rows 4 px apart, a folder's plate as far
+//               from its neighbours, the plate's inside and icons only as
+//               they were; night and day shots.
+//   urlbar-typed, zoom-pill-shown, icon-fade  Thomas's RC16 test (RC17,
+//               hune/qa-rc17urlbar.ts): the address field and the words
+//               typed in it painted sharp above their results in compact
+//               mode and full screen; the zoom pill drawn at 90, 50 and
+//               30 % and a click on it back to 100 %; icons that come and
+//               go fade, sampled every frame.
+//   rc18-zoom-free, rc18-star-panel, rc18-fades, rc18-default-bookmarks,
+//   rc18-site-panel  Thomas's RC17 test (RC18, hune/qa-rc18.ts), real
+//               Windows input on CI: free zoom above 100 % from every
+//               wheel shape; the star's panel open while the pointer goes
+//               to it; icons that fade in and out, sampled every frame;
+//               no Firefox default bookmark, from a Zen import either,
+//               and the one-off cleanup; the site panel in French on one
+//               line and one column.
+//   rc19-folder-fold, rc19-site-panel, rc19-private-icon  Thomas's RC18
+//               test (RC19, hune/qa-rc19.ts): a folded folder holding the
+//               selected tab shows nothing else of it in icons only; the
+//               site panel's rows, buttons and back button small; the
+//               private window's icon (hune.exe's group 5) Hune's own.
+//   update-popup  the in-app update end to end on a scratch copy (Windows,
+//               hune/qa-update.ts): a local update server and a throwaway
+//               key; a tampered manifest and a tampered file refused
+//               quietly; the card's progress, notes and buttons, day and
+//               night, English and French; only the changed files fetched;
+//               "Restart to update" swaps them and the new Hune starts.
+//   zoom-pan    holding the left button pans a page enlarged by Hune's
+//               zoom by the drag's distance; a click stays a click
+//               (hune/qa-rc13pages.ts).
+//   packs-download  only with --only packs-download, on a light build
+//               (package.ts --packs): a local server stands in for
+//               hune.packs.baseUrl (--packs-dir, default
+//               _dist/hune-package/packs); the first start fetches every
+//               pack file, the second finds WebGPU and asks for no pack.
+//               Writes into the --bin folder (the per-user install).
+//
+// `step` runs any other command (installer smoke, string check...) and
+// writes step-<name>.json with its exit code and the end of its output, so
+// one report holds every step of the CI workflow.
+
+import * as path from "@std/path";
+import { ALL_CHECKS, selectChecks, shardOf } from "./qa-presets.ts";
+import {
+  afterRetry,
+  arg,
+  type CheckResult,
+  chromeNow,
+  closeOtherTabs,
+  consoleErrors,
+  type Finding,
+  measuredWeights,
+  mergeReport,
+  openTab,
+  OUT,
+  poll,
+  quit,
+  ROOT,
+  runCheck,
+  type Severity,
+  sleep,
+  start,
+  summaryMarkdown,
+} from "./qa-core.ts";
+import {
+  checkFeatures,
+  checkMedia,
+  checkSleepingTitles,
+} from "./qa-features.ts";
+import {
+  checkBookmarksLayout,
+  checkFrameSeamless,
+  checkLayoutMenu,
+  checkStartupTheme,
+} from "./qa-rc5chrome.ts";
+import { checkOverlays } from "./qa-rc5overlays.ts";
+import {
+  checkCaptionCorner,
+  checkChromeAlign,
+  checkCompactKey,
+  checkEdgeDistance,
+  checkLongAddress,
+  checkPopupTint,
+  checkPrivate,
+  checkRtlChrome,
+  checkShortcuts,
+  checkSidebarRight,
+  checkUrlbarFocus,
+  checkZoomPill,
+} from "./qa-chrome.ts";
+import { checkNewTab } from "./qa-newtab.ts";
+import {
+  checkNewTabBackground,
+  checkNewTabLinks,
+  checkNewTabPage,
+} from "./qa-newtab-page.ts";
+import { checkRc10Import } from "./qa-rc10a.ts";
+import {
+  checkRc13FieldGaps,
+  checkRc13HistoryMenu,
+  checkRc13ImportIcons,
+  checkRc13SettingsSearch,
+  checkRc13SpaceEditor,
+  checkRc13Zoom,
+  checkZoomPan,
+} from "./qa-rc13pages.ts";
+import {
+  checkRc14ImportIcons,
+  checkRc14SettingsColumn,
+  checkRc14SpaceWheel,
+} from "./qa-rc14pages.ts";
+import { checkRc16ImportBack, checkRc16TourClose } from "./qa-rc16pages.ts";
+import {
+  checkRc17DefaultBookmarks,
+  checkRc17HistoryPanel,
+  checkRc17SitePanel,
+  checkRc17SpacePicker,
+} from "./qa-rc17pages.ts";
+import {
+  checkBookmarks,
+  checkEnginesBrands,
+  checkEnginesLogos,
+  checkExtensionsEmptyCard,
+  checkImportCardRing,
+  checkImportExtensions,
+  checkImportFavicons,
+  checkImportIconsBudget,
+  checkImportNames,
+  checkImportProgress,
+  checkLogoPlates,
+  checkMigration,
+  checkOnboarding,
+  checkOnboardingFit,
+  checkOnboardingLanguage,
+  checkOnboardingRings,
+  checkOnboardingSpaces,
+} from "./qa-onboarding.ts";
+import { checkPacks, checkPacksDownload } from "./qa-packs.ts";
+import {
+  checkPrivateFavicon,
+  checkTranslationsName,
+  checkUrlbarLoader,
+} from "./qa-rc6pages.ts";
+import { checkPages, checkRoutes, checkSelects } from "./qa-pages.ts";
+import { checkNetError, checkPagesGlow } from "./qa-hunepages.ts";
+import { checkTestPage } from "./qa-testpage.ts";
+import {
+  checkNetwork,
+  checkOffline,
+  checkPrefs,
+  checkPrelaunch,
+  checkReminder,
+} from "./qa-system.ts";
+
+import {
+  checkCompactTopbar,
+  checkCtrlBCycle,
+  checkFaviconsAuto,
+  checkIconsOnlyReturn,
+  checkNewtabIconPlate,
+  checkPopupHover,
+  checkRdmClose,
+  checkResizeGaps,
+  checkSidebarUrlbar,
+  checkSitesTheme,
+  checkWindowDefault,
+} from "./qa-rc6layout.ts";
+import {
+  checkCompactMargins,
+  checkFolderCorners,
+  checkSplitHandles,
+  checkSplitSymmetry,
+} from "./qa-geometry.ts";
+import {
+  checkFolderCloseKeeps,
+  checkFolderSelected,
+  checkSplitLayouts,
+} from "./qa-rc10d.ts";
+import { startGuard } from "./qa-sandbox.ts";
+import {
+  checkCompactReveal,
+  checkExtensionsEmpty,
+  checkIconsOnly,
+  checkMenuHover,
+  checkNewTabRow,
+  checkSidebarResize,
+  checkSpaceMenu,
+  checkTabMenuContext,
+} from "./qa-sidebar.ts";
+import {
+  checkAdblockUnpinned,
+  checkNewTabUrl,
+  checkNoDevUrls,
+  checkRealFolders,
+  checkSandboxDirs,
+} from "./qa-startup.ts";
+import { checkFolders } from "./qa-folders.ts";
+import { checkTabSleep } from "./qa-sleep.ts";
+import {
+  checkFoldersRc5,
+  checkLauncherSearch,
+  checkSleepIcon,
+  checkTabFavicons,
+} from "./qa-rc5tabs.ts";
+import {
+  checkSpacesLocale,
+  checkSpacesSwitcher,
+  checkSpaceTint,
+} from "./qa-spaces.ts";
+import { checkSitePanelHttp } from "./qa-site.ts";
+import {
+  checkFolderStays,
+  checkSidebarRc6,
+  checkSpaceEditor,
+  checkTabsRc6,
+  checkUndoToast,
+} from "./qa-rc6sidebar.ts";
+import { checkBudget } from "./qa-budget.ts";
+import { checkPrivateSurfaces } from "./qa-private.ts";
+import { checkPrivateSpaces, checkSpacesRc10 } from "./qa-rc10spaces.ts";
+import {
+  checkBookmarkIcons,
+  checkCompactStart,
+  checkExtensionsUnpinned,
+  checkIconsMotion,
+  checkReloadPlace,
+  checkUrlbarOutline,
+} from "./qa-rc10c.ts";
+import {
+  checkCompactFloat,
+  checkCompactRings,
+  checkLabelsAfterToggle,
+  checkNarrowSidebar,
+  checkSpaceArrow,
+} from "./qa-rc13.ts";
+import {
+  checkCtrlTabRing,
+  checkFolderBand,
+  checkFolderDrop,
+  checkFolderPlate,
+  checkHistoryRule,
+  checkIconsPeek,
+  checkLabelsReveal,
+  checkTopbarPush,
+} from "./qa-rc14.ts";
+import {
+  checkFolderFold,
+  checkFolderPill,
+  checkNarrowState,
+  checkSidebarDrag,
+  checkUrlbarPanel,
+} from "./qa-rc15.ts";
+import { checkFolderWhole } from "./qa-rc16.ts";
+import { checkSidebarDragLive, checkZoomPanSelect } from "./qa-rc16misc.ts";
+import { checkRc17Spacing } from "./qa-rc17spacing.ts";
+import {
+  checkRc18DefaultBookmarks,
+  checkRc18Fades,
+  checkRc18SitePanel,
+  checkRc18StarPanel,
+  checkRc18ZoomFree,
+} from "./qa-rc18.ts";
+import {
+  checkRc19FolderFold,
+  checkRc19PrivateIcon,
+  checkRc19SitePanel,
+} from "./qa-rc19.ts";
+import { checkUpdatePopup } from "./qa-update.ts";
+import {
+  checkIconFade,
+  checkUrlbarTyped,
+  checkZoomPillShown,
+} from "./qa-rc17urlbar.ts";
+import {
+  checkRuleFieldGap,
+  checkRuleHoverStatus,
+  checkRuleMotionSettles,
+} from "./qa-rules.ts";
+export * from "./qa-core.ts";
+export * from "./qa-startup.ts";
+export * from "./qa-pages.ts";
+export * from "./qa-onboarding.ts";
+export * from "./qa-features.ts";
+export * from "./qa-system.ts";
+export * from "./qa-packs.ts";
+export * from "./qa-newtab.ts";
+import {
+  checkGlobalTint,
+  checkLoadingClean,
+  checkMica,
+  checkReduceTransparency,
+  checkSpaceColour,
+} from "./qa-theme.ts";
+export * from "./qa-theme.ts";
+export * from "./qa-sidebar.ts";
+export * from "./qa-chrome.ts";
+export * from "./qa-folders.ts";
+export * from "./qa-sleep.ts";
+export * from "./qa-rc5tabs.ts";
+export * from "./qa-rc6sidebar.ts";
+export * from "./qa-spaces.ts";
+export * from "./qa-site.ts";
+export * from "./qa-budget.ts";
+export * from "./qa-rc6pages.ts";
+export * from "./qa-testpage.ts";
+export * from "./qa-geometry.ts";
+export * from "./qa-private.ts";
+export * from "./qa-rc10spaces.ts";
+export * from "./qa-rc10c.ts";
+export * from "./qa-rc13.ts";
+export * from "./qa-rc14.ts";
+export * from "./qa-rc15.ts";
+export * from "./qa-rc16.ts";
+export * from "./qa-rc16misc.ts";
+export * from "./qa-rc17spacing.ts";
+export * from "./qa-rc17urlbar.ts";
+export * from "./qa-rc18.ts";
+export * from "./qa-rc19.ts";
+export * from "./qa-update.ts";
+export * from "./qa-rules.ts";
+
+/** Runs a command once and describes it as a check result. */
+async function stepOnce(
+  name: string,
+  severity: Severity,
+  cmd: string[],
+): Promise<CheckResult> {
+  const t0 = Date.now();
+  let code = 1;
+  let text = "";
+  try {
+    const out = await new Deno.Command(cmd[0], {
+      args: cmd.slice(1),
+      stdout: "piped",
+      stderr: "piped",
+    }).output();
+    code = out.code;
+    text = new TextDecoder().decode(out.stdout) +
+      new TextDecoder().decode(out.stderr);
+  } catch (e) {
+    text = String(e);
+  }
+  console.log(text);
+  const tail = text.split(/\r?\n/).filter((l) => l.trim()).slice(-60);
+  return {
+    check: name,
+    ok: code === 0,
+    seconds: (Date.now() - t0) / 1000,
+    details: { command: cmd.join(" "), exitCode: code, output: tail },
+    findings: code === 0 ? [] : [{
+      check: name,
+      what: `${name} failed (exit ${code})`,
+      error: tail.filter((l) =>
+        /FAIL|ERROR|error|differ|left|Exception/i.test(l)
+      )
+        .slice(-15).join("\n") || tail.slice(-15).join("\n"),
+      severity,
+    }],
+  };
+}
+
+/**
+ * Runs a command and writes step-<name>.json (CI steps in the report). With
+ * `retry`, a failure is run once more after RETRY_PAUSE_MS: a pass then is
+ * recorded as flaky (green, first failure kept), a second failure stays red.
+ */
+export const RETRY_PAUSE_MS = 15_000;
+
+async function runStep(
+  name: string,
+  severity: Severity,
+  cmd: string[],
+  retry = false,
+): Promise<number> {
+  let result = await stepOnce(name, severity, cmd);
+  if (!result.ok && retry) {
+    console.log(`[qa] step ${name} failed: run again once`);
+    await sleep(RETRY_PAUSE_MS);
+    result = afterRetry(result, await stepOnce(name, severity, cmd));
+  }
+  Deno.writeTextFileSync(
+    path.join(OUT, `step-${name}.json`),
+    JSON.stringify(result, null, 2),
+  );
+  return result.ok ? 0 : 1;
+}
+
+// ---------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+  Deno.mkdirSync(OUT, { recursive: true });
+  if (Deno.args[0] === "report") {
+    const report = mergeReport(OUT);
+    Deno.writeTextFileSync(
+      path.join(OUT, "qa-report.json"),
+      JSON.stringify(report, null, 2),
+    );
+    console.log(
+      `[qa] report: ${report.checks.length} check(s), ${report.findings.length} finding(s) -> ${
+        path.join(OUT, "qa-report.json")
+      }`,
+    );
+    for (const x of report.findings) {
+      console.log(
+        `  [${x.severity}] ${x.check}: ${x.what}${
+          x.where ? ` (${x.where})` : ""
+        }`,
+      );
+    }
+    for (const name of report.flaky) {
+      console.log(`  [flaky] ${name}: failed, then passed when run again`);
+    }
+    // The CI job summary (GITHUB_STEP_SUMMARY), or --summary <file>.
+    const summary = arg("--summary", Deno.env.get("GITHUB_STEP_SUMMARY") ?? "");
+    if (summary) {
+      Deno.writeTextFileSync(summary, summaryMarkdown(report) + "\n", {
+        append: true,
+      });
+    }
+    Deno.exit(report.ok ? 0 : 1);
+  }
+  if (Deno.args[0] === "weights") {
+    // qa-weights.json from the run in --out (the shard plan of the next run).
+    const file = new URL("./qa-weights.json", import.meta.url);
+    const old = JSON.parse(Deno.readTextFileSync(file));
+    const next = measuredWeights(old, mergeReport(OUT).checks, ALL_CHECKS);
+    Deno.writeTextFileSync(file, JSON.stringify(next));
+    console.log(
+      `[qa] ${path.fromFileUrl(file)}: ${Object.keys(next).length} weights`,
+    );
+    Deno.exit(0);
+  }
+  if (Deno.args[0] === "step") {
+    const dash = Deno.args.indexOf("--");
+    const cmd = Deno.args.slice(dash + 1);
+    if (dash < 0 || !cmd.length) {
+      throw new Error("step <name> <severity> [--retry] -- <command...>");
+    }
+    const retry = Deno.args.slice(0, dash).includes("--retry");
+    Deno.exit(
+      await runStep(Deno.args[1], Deno.args[2] as Severity, cmd, retry),
+    );
+  }
+  const bin = path.resolve(arg("--bin", ""));
+  if (!Deno.args.includes("--bin")) throw new Error("--bin <Hune folder>");
+  let only = selectChecks(
+    arg("--only", ""),
+    arg("--preset", ""),
+    ALL_CHECKS,
+    ["packs", "packs-download"],
+  );
+  const shard = arg("--shard", "");
+  if (shard) {
+    const [k, n] = shard.split("/").map(Number);
+    only = shardOf(only, k, n);
+    console.log(`[qa] shard ${shard}: ${only.join(",")}`);
+  }
+  const langs = arg("--langs", "en-US,fr,de").split(",");
+  const themes = arg("--themes", "day,night").split(",");
+  Deno.mkdirSync(path.join(OUT, "shots"), { recursive: true });
+  const realGuard = await startGuard();
+  let failed = 0;
+  type CheckFn = (
+    d: Record<string, unknown>,
+    f: Finding[],
+  ) => Promise<string | void>;
+  const toRetry: Array<[string, CheckFn, CheckResult]> = [];
+  const go = async (name: string, fn: CheckFn) => {
+    if (!only.includes(name)) return;
+    const r = await runCheck(name, fn);
+    if (!r.ok && !r.skipped) toRetry.push([name, fn, r]);
+  };
+  await go("pages", (d, f) => checkPages(bin, langs, themes, d, f));
+  await go("onboarding", (d, f) => checkOnboarding(bin, d, f));
+  await go("onboarding-fit", (d, f) => checkOnboardingFit(bin, d, f));
+  await go("import-progress", (d, f) => checkImportProgress(bin, d, f));
+  await go("import-favicons", (d, f) => checkImportFavicons(bin, d, f));
+  await go("rc10-import", (d, f) => checkRc10Import(bin, d, f));
+  await go(
+    "import-icons-budget",
+    (d, f) => checkImportIconsBudget(bin, d, f),
+  );
+  await go("import-extensions", (d, f) => checkImportExtensions(bin, d, f));
+  await go("logo-plates", (d, f) => checkLogoPlates(bin, d, f));
+  await go("import-card-ring", (d, f) => checkImportCardRing(bin, d, f));
+  await go("import-names", (d, f) => checkImportNames(bin, d, f));
+  await go("onboarding-rings", (d, f) => checkOnboardingRings(bin, d, f));
+  await go("urlbar-loader", (d, f) => checkUrlbarLoader(bin, d, f));
+  await go("translations-name", (d, f) => checkTranslationsName(bin, d, f));
+  await go("private-favicon", (d, f) => checkPrivateFavicon(bin, d, f));
+  await go("test-page", (d, f) => checkTestPage(bin, d, f));
+  await go("engines-logos", (d, f) => checkEnginesLogos(bin, d, f));
+  await go("engines-brands", (d, f) => checkEnginesBrands(bin, d, f));
+  await go("onboarding-spaces", (d, f) => checkOnboardingSpaces(bin, d, f));
+  await go("onboarding-language", (d, f) => checkOnboardingLanguage(bin, d, f));
+  await go("bookmarks", (d, f) => checkBookmarks(bin, d, f));
+  await go("features", (d, f) => checkFeatures(bin, d, f));
+  await go("budget", (d, f) => checkBudget(bin, d, f));
+  await go("reduce-transparency", (d, f) => checkReduceTransparency(bin, d, f));
+  await go("sleeping-titles", (d, f) => checkSleepingTitles(bin, d, f));
+  await go("routes", (d, f) => checkRoutes(bin, d, f));
+  await go("selects", (d, f) => checkSelects(bin, d, f));
+  await go("offline", (d, f) => checkOffline(bin, d, f));
+  await go("reminder", (d, f) => checkReminder(bin, d, f));
+  await go("prefs", (d, f) => checkPrefs(bin, d, f));
+  await go("migration", (d, f) => checkMigration(bin, d, f));
+  await go("newtab", (d, f) => checkNewTab(bin, d, f));
+  await go("newtab-url", (d, f) => checkNewTabUrl(bin, d, f));
+  await go("newtab-links", (d, f) => checkNewTabLinks(bin, d, f));
+  await go("newtab-page", (d, f) => checkNewTabPage(bin, d, f));
+  await go(
+    "newtab-background",
+    (d, f) => checkNewTabBackground(bin, d, f),
+  );
+  await go("no-dev-urls", (d, f) => checkNoDevUrls(bin, d, f));
+  await go("adblock-unpinned", (d, f) => checkAdblockUnpinned(bin, d, f));
+  await go("sandbox-dirs", (d, f) => checkSandboxDirs(bin, d, f));
+  await go("pages-glow", (d, f) => checkPagesGlow(bin, d, f));
+  await go("neterror", (d, f) => checkNetError(bin, d, f));
+  await go("ext-empty-card", (d, f) => checkExtensionsEmptyCard(bin, d, f));
+  await go("long-address", (d, f) => checkLongAddress(bin, d, f));
+  await go("urlbar-focus", (d, f) => checkUrlbarFocus(bin, d, f));
+  await go("popup-tint", (d, f) => checkPopupTint(bin, d, f));
+  await go("caption-corner", (d, f) => checkCaptionCorner(bin, d, f));
+  await go("private", (d, f) => checkPrivate(bin, d, f));
+  await go("private-surfaces", (d, f) => checkPrivateSurfaces(bin, d, f));
+  await go("spaces-rc10", (d, f) => checkSpacesRc10(bin, d, f));
+  await go("private-spaces", (d, f) => checkPrivateSpaces(bin, d, f));
+  await go("zoom-pill", (d, f) => checkZoomPill(bin, d, f));
+  await go("shortcuts", (d, f) => checkShortcuts(bin, d, f));
+  await go("compact-key", (d, f) => checkCompactKey(bin, d, f));
+  await go("rtl-chrome", (d, f) => checkRtlChrome(bin, d, f));
+  await go("chrome-align", (d, f) => checkChromeAlign(bin, d, f));
+  await go("sidebar-right", (d, f) => checkSidebarRight(bin, d, f));
+  await go("edge-distance", (d, f) => checkEdgeDistance(bin, d, f));
+  await go("media", (d, f) => checkMedia(bin, d, f));
+  await go("compact-reveal", (d, f) => checkCompactReveal(bin, d, f));
+  await go("icons-only-geometry", (d, f) => checkIconsOnly(bin, d, f));
+  await go("sidebar-resize", (d, f) => checkSidebarResize(bin, d, f));
+  await go("tab-menu-context", (d, f) => checkTabMenuContext(bin, d, f));
+  await go("newtab-row", (d, f) => checkNewTabRow(bin, d, f));
+  await go("space-menu", (d, f) => checkSpaceMenu(bin, d, f));
+  await go("menu-hover", (d, f) => checkMenuHover(bin, d, f));
+  await go("extensions-empty", (d, f) => checkExtensionsEmpty(bin, d, f));
+  await go("folders", (d, f) => checkFolders(bin, d, f));
+  await go("tab-sleep", (d, f) => checkTabSleep(bin, d, f));
+  await go("folders-rc5", (d, f) => checkFoldersRc5(bin, d, f));
+  await go("folder-kept", (d, f) => checkFolderStays(bin, d, f));
+  await go("sidebar-rc6", (d, f) => checkSidebarRc6(bin, d, f));
+  await go("space-editor", (d, f) => checkSpaceEditor(bin, d, f));
+  await go("tabs-rc6", (d, f) => checkTabsRc6(bin, d, f));
+  await go("undo-toast", (d, f) => checkUndoToast(bin, d, f));
+  await go("sleep-icon", (d, f) => checkSleepIcon(bin, d, f));
+  await go("tab-favicons", (d, f) => checkTabFavicons(bin, d, f));
+  await go("launcher-search", (d, f) => checkLauncherSearch(bin, d, f));
+  await go("spaces-locale", (d, f) => checkSpacesLocale(bin, d, f));
+  await go("spaces-switcher", (d, f) => checkSpacesSwitcher(bin, d, f));
+  await go("space-tint", (d, f) => checkSpaceTint(bin, d, f));
+  await go("layout-menu", (d, f) => checkLayoutMenu(bin, d, f));
+  await go("frame-seamless", (d, f) => checkFrameSeamless(bin, d, f));
+  await go("startup-theme", (d, f) => checkStartupTheme(bin, d, f));
+  await go("bookmarks-layout", (d, f) => checkBookmarksLayout(bin, d, f));
+  await go("overlays", (d, f) => checkOverlays(bin, d, f));
+  await go("ctrlb-cycle", (d, f) => checkCtrlBCycle(bin, d, f));
+  await go("icons-only-return", (d, f) => checkIconsOnlyReturn(bin, d, f));
+  await go("compact-topbar", (d, f) => checkCompactTopbar(bin, d, f));
+  await go("sidebar-urlbar", (d, f) => checkSidebarUrlbar(bin, d, f));
+  await go("window-default", (d, f) => checkWindowDefault(bin, d, f));
+  await go("resize-gaps", (d, f) => checkResizeGaps(bin, d, f));
+  await go("rdm-close", (d, f) => checkRdmClose(bin, d, f));
+  await go("newtab-icon-plate", (d, f) => checkNewtabIconPlate(bin, d, f));
+  await go("favicons-auto", (d, f) => checkFaviconsAuto(bin, d, f));
+  await go("popup-hover", (d, f) => checkPopupHover(bin, d, f));
+  await go("sites-theme", (d, f) => checkSitesTheme(bin, d, f));
+  await go("site-panel-http", (d, f) => checkSitePanelHttp(bin, d, f));
+  await go("compact-margins", (d, f) => checkCompactMargins(bin, d, f));
+  await go("split-handles", (d, f) => checkSplitHandles(bin, d, f));
+  await go("split-symmetry", (d, f) => checkSplitSymmetry(bin, d, f));
+  await go("folder-corners", (d, f) => checkFolderCorners(bin, d, f));
+  await go("urlbar-outline", (d, f) => checkUrlbarOutline(bin, d, f));
+  await go("compact-start", (d, f) => checkCompactStart(bin, d, f));
+  await go("reload-place", (d, f) => checkReloadPlace(bin, d, f));
+  await go("icons-motion", (d, f) => checkIconsMotion(bin, d, f));
+  await go(
+    "extensions-unpinned",
+    (d, f) => checkExtensionsUnpinned(bin, d, f),
+  );
+  await go("bookmark-icons", (d, f) => checkBookmarkIcons(bin, d, f));
+  await go("folder-close-keeps", (d, f) => checkFolderCloseKeeps(bin, d, f));
+  await go("folder-selected", (d, f) => checkFolderSelected(bin, d, f));
+  await go("split-layouts", (d, f) => checkSplitLayouts(bin, d, f));
+  await go("labels-after-toggle", (d, f) => checkLabelsAfterToggle(bin, d, f));
+  await go("space-arrow", (d, f) => checkSpaceArrow(bin, d, f));
+  await go("narrow-sidebar", (d, f) => checkNarrowSidebar(bin, d, f));
+  await go("compact-rings", (d, f) => checkCompactRings(bin, d, f));
+  await go("compact-float", (d, f) => checkCompactFloat(bin, d, f));
+  await go("rule-field-gap", (d, f) => checkRuleFieldGap(bin, d, f));
+  await go("rule-hover-status", (d, f) => checkRuleHoverStatus(bin, d, f));
+  await go("rule-motion-settles", (d, f) => checkRuleMotionSettles(bin, d, f));
+  await go("rc13-import-icons", (d, f) => checkRc13ImportIcons(bin, d, f));
+  await go("rc13-field-gaps", (d, f) => checkRc13FieldGaps(bin, d, f));
+  await go("rc13-space-editor", (d, f) => checkRc13SpaceEditor(bin, d, f));
+  await go(
+    "rc13-settings-search",
+    (d, f) => checkRc13SettingsSearch(bin, d, f),
+  );
+  await go("rc13-history-menu", (d, f) => checkRc13HistoryMenu(bin, d, f));
+  await go("rc13-zoom", (d, f) => checkRc13Zoom(bin, d, f));
+  await go("zoom-pan", (d, f) => checkZoomPan(bin, d, f));
+  await go("labels-reveal", (d, f) => checkLabelsReveal(bin, d, f));
+  await go("folder-plate", (d, f) => checkFolderPlate(bin, d, f));
+  await go("folder-band", (d, f) => checkFolderBand(bin, d, f));
+  await go("topbar-push", (d, f) => checkTopbarPush(bin, d, f));
+  await go("icons-peek", (d, f) => checkIconsPeek(bin, d, f));
+  await go("ctrltab-ring", (d, f) => checkCtrlTabRing(bin, d, f));
+  await go("folder-drop", (d, f) => checkFolderDrop(bin, d, f));
+  await go("history-rule", (d, f) => checkHistoryRule(bin, d, f));
+  await go("urlbar-panel", (d, f) => checkUrlbarPanel(bin, d, f));
+  await go("folder-pill", (d, f) => checkFolderPill(bin, d, f));
+  await go("folder-fold", (d, f) => checkFolderFold(bin, d, f));
+  await go("folder-whole", (d, f) => checkFolderWhole(bin, d, f));
+  await go("sidebar-drag", (d, f) => checkSidebarDrag(bin, d, f));
+  await go("narrow-state", (d, f) => checkNarrowState(bin, d, f));
+  await go("sidebar-drag-live", (d, f) => checkSidebarDragLive(bin, d, f));
+  await go("zoom-pan-select", (d, f) => checkZoomPanSelect(bin, d, f));
+  await go("rc17-spacing", (d, f) => checkRc17Spacing(bin, d, f));
+  await go("urlbar-typed", (d, f) => checkUrlbarTyped(bin, d, f));
+  await go("zoom-pill-shown", (d, f) => checkZoomPillShown(bin, d, f));
+  await go("icon-fade", (d, f) => checkIconFade(bin, d, f));
+  await go("rc14-import-icons", (d, f) => checkRc14ImportIcons(bin, d, f));
+  await go("rc14-space-wheel", (d, f) => checkRc14SpaceWheel(bin, d, f));
+  await go(
+    "rc14-settings-column",
+    (d, f) => checkRc14SettingsColumn(bin, d, f),
+  );
+  await go("rc16-tour-close", (d, f) => checkRc16TourClose(bin, d, f));
+  await go("rc16-import-back", (d, f) => checkRc16ImportBack(bin, d, f));
+  await go("rc17-space-picker", (d, f) => checkRc17SpacePicker(bin, d, f));
+  await go("rc17-history-panel", (d, f) => checkRc17HistoryPanel(bin, d, f));
+  await go(
+    "rc17-default-bookmarks",
+    (d, f) => checkRc17DefaultBookmarks(bin, d, f),
+  );
+  await go("rc17-site-panel", (d, f) => checkRc17SitePanel(bin, d, f));
+  await go("rc18-zoom-free", (d, f) => checkRc18ZoomFree(bin, d, f));
+  await go("rc18-star-panel", (d, f) => checkRc18StarPanel(bin, d, f));
+  await go("rc18-fades", (d, f) => checkRc18Fades(bin, d, f));
+  await go(
+    "rc18-default-bookmarks",
+    (d, f) => checkRc18DefaultBookmarks(bin, d, f),
+  );
+  await go("rc18-site-panel", (d, f) => checkRc18SitePanel(bin, d, f));
+  await go("rc19-folder-fold", (d, f) => checkRc19FolderFold(bin, d, f));
+  await go("rc19-site-panel", (d, f) => checkRc19SitePanel(bin, d, f));
+  await go("rc19-private-icon", (d, f) => checkRc19PrivateIcon(bin, d, f));
+  await go("update-popup", (d, f) => checkUpdatePopup(bin, d, f));
+  await go(
+    "prelaunch",
+    (d, f) => checkPrelaunch(bin, Number(arg("--prelaunch-rounds", "4")), d, f),
+  );
+  await go(
+    "network",
+    (d, f) => checkNetwork(bin, Number(arg("--network-seconds", "120")), d, f),
+  );
+  await go("space-colour", (d, f) => checkSpaceColour(bin, d, f));
+  await go("mica", (d, f) => checkMica(bin, d, f));
+  await go("loading-clean", (d, f) => checkLoadingClean(bin, d, f));
+  await go("global-tint", (d, f) => checkGlobalTint(bin, d, f));
+  await go("packs", (d, f) => checkPacks(bin, d, f));
+  await go(
+    "packs-download",
+    (d, f) =>
+      checkPacksDownload(
+        bin,
+        path.resolve(
+          arg("--packs-dir", path.join(ROOT, "_dist", "hune-package", "packs")),
+        ),
+        d,
+        f,
+      ),
+  );
+  // A failed check runs once more, alone, after every other one: passing
+  // then, it is recorded as flaky (green, first failure kept); failing
+  // again, it stays red. --no-retry keeps the first result.
+  const retry = !Deno.args.includes("--no-retry");
+  for (const [name, fn, first] of toRetry) {
+    if (!retry) {
+      failed++;
+      continue;
+    }
+    console.log(`[qa] ${name} failed: run again alone`);
+    const r = await runCheck(name, fn, first);
+    if (!r.ok && !r.skipped) failed++;
+  }
+  // One result file per shard: the merged artifact holds every shard's.
+  const guard = await runCheck(
+    shard ? `real-folders-${shard.split("/")[0]}` : "real-folders",
+    (d, f) => checkRealFolders(realGuard, d, f),
+  );
+  if (!guard.ok) failed++;
+  Deno.exit(failed ? 1 : 0);
+}
+
+/** The session helpers, for the visual bench (hune/visual.ts). */
+export const sessionKit = {
+  start,
+  quit,
+  poll,
+  sleep,
+  openTab,
+  closeOtherTabs,
+  consoleErrors,
+  chromeNow,
+};
+
+if (import.meta.main) await main();
