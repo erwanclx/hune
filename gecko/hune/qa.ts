@@ -501,7 +501,7 @@ import {
   checkRc18StarPanel,
   checkRc18ZoomFree,
 } from "./qa-rc18.ts";
-import { checkDocsMedia } from "./qa-media.ts";
+import { checkDocsMatrix, checkDocsMedia } from "./qa-media.ts";
 import {
   checkRc19FolderFold,
   checkRc19PrivateIcon,
@@ -848,6 +848,7 @@ async function main(): Promise<void> {
   await go("rc19-site-panel", (d, f) => checkRc19SitePanel(bin, d, f));
   await go("rc19-private-icon", (d, f) => checkRc19PrivateIcon(bin, d, f));
   await go("docs-media", (d, f) => checkDocsMedia(bin, d, f));
+  await go("docs-matrix", (d, f) => checkDocsMatrix(bin, d, f));
   await go(
     "prelaunch",
     (d, f) => checkPrelaunch(bin, Number(arg("--prelaunch-rounds", "4")), d, f),

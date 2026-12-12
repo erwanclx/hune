@@ -98,28 +98,32 @@ const PAGES: Array<
   },
 ];
 
+function handler(): Deno.ServeHandler {
+  return (req) => {
+    const u = new URL(req.url);
+    const icon = u.pathname.match(/^\/icon-(\d)\.svg$/);
+    if (icon) {
+      const c = PALETTE[Number(icon[1]) % PALETTE.length];
+      return new Response(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="${c}"/><circle cx="16" cy="16" r="6" fill="#fff" opacity=".9"/></svg>`,
+        { headers: { "content-type": "image/svg+xml" } },
+      );
+    }
+    const i = PAGES.findIndex((p) => p.path === u.pathname);
+    const p = PAGES[i < 0 ? 0 : i];
+    return new Response(
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${p.title}</title><link rel="icon" href="/icon-${
+        i < 0 ? 0 : i
+      }.svg"><style>${CSS}</style><main><p class="k">${p.kicker}</p><h1>${p.h}</h1>${p.body}</main>`,
+      { headers: { "content-type": "text/html; charset=utf-8" } },
+    );
+  };
+}
+
 function serve(): Deno.HttpServer {
   return Deno.serve(
     { hostname: "127.0.0.1", port: 0, onListen() {} },
-    (req) => {
-      const u = new URL(req.url);
-      const icon = u.pathname.match(/^\/icon-(\d)\.svg$/);
-      if (icon) {
-        const c = PALETTE[Number(icon[1]) % PALETTE.length];
-        return new Response(
-          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="${c}"/><circle cx="16" cy="16" r="6" fill="#fff" opacity=".9"/></svg>`,
-          { headers: { "content-type": "image/svg+xml" } },
-        );
-      }
-      const i = PAGES.findIndex((p) => p.path === u.pathname);
-      const p = PAGES[i < 0 ? 0 : i];
-      return new Response(
-        `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${p.title}</title><link rel="icon" href="/icon-${
-          i < 0 ? 0 : i
-        }.svg"><style>${CSS}</style><main><p class="k">${p.kicker}</p><h1>${p.h}</h1>${p.body}</main>`,
-        { headers: { "content-type": "text/html; charset=utf-8" } },
-      );
-    },
+    handler(),
   );
 }
 
@@ -273,6 +277,214 @@ export async function checkDocsMedia(
               ),
             ],
           ], d);
+        }
+      } finally {
+        await quit(s);
+      }
+    }
+  } finally {
+    await server.shutdown();
+  }
+}
+
+// ---------------------------------------------------------------- matrix
+
+interface Hot {
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  to: string;
+}
+
+/** Rectangles, in CSS px of the window, of what a click on the site goes through. */
+const RECTS = `
+  const R = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.width < 2 ? null : { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }; };
+  const tabs = gBrowser.tabs.filter((t) => !t.hidden && !t.closing).map((t) => ({ r: R(t), x: R(t.querySelector(".tab-close-button")), sel: t.selected }));
+  return {
+    w: window.innerWidth, h: window.innerHeight, tabs,
+    newTab: R(document.getElementById("vertical-tabs-newtab-button")),
+    dots: [...document.querySelectorAll("#hune-spaces .hune-spaces-dot")].map(R),
+    toggle: R(document.getElementById("sidebar-button")),
+  };`;
+
+type Rects = {
+  w: number;
+  h: number;
+  tabs: Array<{ r: Hot | null; x: Hot | null; sel: boolean }>;
+  newTab: Hot | null;
+  dots: Array<Hot | null>;
+  toggle: Hot | null;
+};
+
+const COLOURS: Array<[string, string]> = [
+  ["dusk", "Orange"],
+  ["rose", "Rose"],
+  ["sage", "Sage"],
+  ["sky", "Blue"],
+  ["violet", "Violet"],
+];
+
+/**
+ * docs-matrix (only with --only docs-matrix): a matrix of real states of the
+ * window, day and night, as stills with the rectangles of what is clickable,
+ * for the site's feature stages: tabs (each of three selected, one closed, one
+ * new), spaces (each of three), the sidebar (full, icons only, compact) and
+ * five space colours. Pages are served on a name mapped to this machine
+ * (network.dns.localDomains), so the address reads hunebrowser.app.
+ */
+export async function checkDocsMatrix(
+  bin: string,
+  d: Record<string, unknown>,
+  _f: Finding[],
+): Promise<void> {
+  let server: Deno.HttpServer;
+  let base = "http://hunebrowser.app";
+  try {
+    server = Deno.serve(
+      { hostname: "127.0.0.1", port: 80, onListen() {} },
+      handler(),
+    );
+  } catch {
+    server = serve();
+    base = `http://hunebrowser.app:${(server.addr as Deno.NetAddr).port}`;
+  }
+  d.base = base;
+  const matrix: Record<string, Record<string, unknown>> = {};
+  d.matrix = matrix;
+  try {
+    for (const theme of ["day", "night"]) {
+      const out: Record<string, unknown> = {};
+      matrix[theme] = out;
+      const s = await start(bin, {
+        prefs: {
+          ...QUIET,
+          "hune.theme.mode": theme,
+          "intl.locale.requested": "en-US",
+          "network.dns.localDomains": "hunebrowser.app",
+          "dom.security.https_only_mode": false,
+        },
+      });
+      const { m } = s;
+      const snap = async (name: string) => {
+        const rects = await chrome<Rects>(m, RECTS);
+        Deno.mkdirSync(DIR, { recursive: true });
+        const file = `m-${theme}-${name}.png`;
+        Deno.writeFileSync(
+          path.join(DIR, file),
+          await m.takeScreenshot({ full: false }),
+        );
+        out[name] = { file, rects };
+      };
+      const tabsSetup = (pages: string[]) =>
+        `return (async () => {
+           const wait = (t) => new Promise((r) => setTimeout(r, t));
+           const keep = gBrowser.selectedTab;
+           const made = arguments[0].map((p) => gBrowser.addTrustedTab(arguments[1] + p));
+           gBrowser.selectedTab = made[0];
+           gBrowser.removeTabs(gBrowser.tabs.filter((t) => !made.includes(t) && !t.pinned));
+           await wait(2500);
+           return gBrowser.tabs.length;
+         })();`;
+      const setup = async (pages: string[]) => {
+        await chrome(m, tabsSetup(pages), [pages, base]);
+        await sleep(1500);
+      };
+      const select = async (i: number) => {
+        await chrome(
+          m,
+          `gBrowser.selectedTab = gBrowser.tabs.filter((t) => !t.hidden)[arguments[0]]; return true;`,
+          [i],
+        );
+        await sleep(900);
+      };
+      try {
+        await sleep(3000);
+        await chrome(
+          m,
+          `window.dispatchEvent(new CustomEvent("hune-spaces-setup", { detail: JSON.stringify(["Personal", "Work", "Studies"]) })); return true;`,
+        );
+        await sleep(3500);
+        const P = ["/field-notes", "/reading-list", "/trail-map"];
+        // Tabs
+        await setup(P);
+        for (let i = 0; i < 3; i++) {
+          await select(i);
+          await snap(`tabs-${i}`);
+        }
+        await select(1);
+        await chrome(
+          m,
+          `gBrowser.removeTab(gBrowser.selectedTab); return true;`,
+        );
+        await sleep(1200);
+        await snap("tabs-closed");
+        await setup(P);
+        await chrome(
+          m,
+          `gBrowser.selectedTab = gBrowser.addTrustedTab("about:newtab"); return true;`,
+        );
+        await sleep(2000);
+        await snap("tabs-new");
+        // Sidebar
+        await setup(P);
+        await select(0);
+        await snap("side-full");
+        const lx = (on: boolean) =>
+          `return (async () => { const st = SidebarController.getUIState(); await SidebarController.updateUIState({ ...st, launcherExpanded: ${on} }); return true; })();`;
+        await chrome(m, lx(false));
+        await sleep(1200);
+        await snap("side-icons");
+        await chrome(m, lx(true));
+        await sleep(900);
+        await chrome(
+          m,
+          `Services.prefs.setStringPref("hune.compact.mode", "full"); Services.prefs.setBoolPref("hune.compact.enabled", true); return true;`,
+        );
+        await sleep(1500);
+        await snap("side-compact");
+        await chrome(
+          m,
+          `Services.prefs.setBoolPref("hune.compact.enabled", false); return true;`,
+        );
+        await sleep(1200);
+        // Colours
+        const id = await chrome<string>(
+          m,
+          `return window.workspacesFuncs.getSelectedWorkspaceID();`,
+        );
+        for (const [c] of COLOURS) {
+          await chrome(
+            m,
+            `Services.prefs.setStringPref("hune.spaces.looks", JSON.stringify({ [arguments[0]]: { icon: "gust", color: arguments[1], purpose: "other" } })); return true;`,
+            [id, c],
+          );
+          await sleep(1800);
+          await snap(`colour-${c}`);
+        }
+        await chrome(
+          m,
+          `Services.prefs.clearUserPref("hune.spaces.looks"); return true;`,
+        );
+        await sleep(1000);
+        // Spaces: tabs in each of the three
+        const dots = (i: number) =>
+          `document.querySelectorAll("#hune-spaces .hune-spaces-dot")[${i}].click(); return true;`;
+        const sets = [P, ["/trail-map", "/tide-table"], [
+          "/field-notes",
+          "/reading-list",
+          "/recipes",
+        ]];
+        for (let i = 1; i < 3; i++) {
+          await chrome(m, dots(i));
+          await sleep(2500);
+          await setup(sets[i]);
+        }
+        for (let i = 0; i < 3; i++) {
+          await chrome(m, dots(i));
+          await sleep(2200);
+          await snap(`space-${i}`);
         }
       } finally {
         await quit(s);
