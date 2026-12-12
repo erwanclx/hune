@@ -332,7 +332,7 @@ const COLOURS: Array<[string, string]> = [
  * for the site's feature stages: tabs (each of three selected, one closed, one
  * new), spaces (each of three), the sidebar (full, icons only, compact) and
  * five space colours. Pages are served on a name mapped to this machine
- * (network.dns.localDomains), so the address reads hunebrowser.app.
+ * (network.dns.localDomains), so the address reads notes.test.
  */
 export async function checkDocsMatrix(
   bin: string,
@@ -340,7 +340,7 @@ export async function checkDocsMatrix(
   _f: Finding[],
 ): Promise<void> {
   let server: Deno.HttpServer;
-  let base = "http://hunebrowser.app";
+  let base = "http://notes.test";
   try {
     server = Deno.serve(
       { hostname: "127.0.0.1", port: 80, onListen() {} },
@@ -348,7 +348,7 @@ export async function checkDocsMatrix(
     );
   } catch {
     server = serve();
-    base = `http://hunebrowser.app:${(server.addr as Deno.NetAddr).port}`;
+    base = `http://notes.test:${(server.addr as Deno.NetAddr).port}`;
   }
   d.base = base;
   const matrix: Record<string, Record<string, unknown>> = {};
@@ -362,7 +362,7 @@ export async function checkDocsMatrix(
           ...QUIET,
           "hune.theme.mode": theme,
           "intl.locale.requested": "en-US",
-          "network.dns.localDomains": "hunebrowser.app",
+          "network.dns.localDomains": "notes.test",
           "dom.security.https_only_mode": false,
         },
       });
