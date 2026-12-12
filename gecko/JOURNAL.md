@@ -3407,3 +3407,7 @@ while it happens. Decisions in `docs/auto-update.md`.
   (update-popup green), full QA 48992479574 (184 checks; update-popup
   green; red only engines-brands, onboarding (no engine listed, same cause)
   and rc18-fades), 48995483475 (those three alone: green).
+
+## 2026-12-12 20:36 — release: 1.0.0
+
+- `deno task release`: hune/version.json 1.0.0, CHANGELOG.md, tag `v1.0.0` (first rollout 100 %).
