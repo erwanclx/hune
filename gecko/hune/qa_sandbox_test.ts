@@ -208,9 +208,7 @@ const NOT_A_BROWSER: Record<string, Record<string, string>> = {
       "moves and clicks the cursor, turns the wheel with Ctrl (user32), CI runner only",
   },
   "qa-video.ts": {
-    '"where"': "finds ffmpeg and openssl",
-    '"certutil"': "trusts the demo certificate on the CI runner",
-    openssl: "makes the demo certificate",
+    '"where"': "finds ffmpeg",
     '"choco"': "installs ffmpeg on the CI runner when it is missing",
     ffmpeg: "records the CI runner's screen (gdigrab), never a browser",
   },

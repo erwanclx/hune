@@ -10,8 +10,7 @@
 //                 compact  full, icons only, compact, back
 //                 panel    the shield's site panel and its protection switch
 //                 theme    day, night, day
-//               Pages are served on notes.test (network.dns.localDomains); the
-//               "Not secure" text is turned off. Nothing here judges the
+//               Pages are served on localhost. Nothing here judges the
 //               browser: it never fails a run.
 
 /// <reference path="../libs/@types/gecko/index.d.ts" />
@@ -47,63 +46,6 @@ async function ffmpegExe(): Promise<string> {
 
 type Step = [number, string];
 
-/** A certificate for notes.test, trusted through the Windows root store (the CI runner only). */
-async function localTls(): Promise<{ cert: string; key: string } | null> {
-  try {
-    const dir = Deno.makeTempDirSync({ prefix: "hune-tls-" });
-    const certFile = path.join(dir, "cert.pem");
-    const keyFile = path.join(dir, "key.pem");
-    const find = await new Deno.Command("where", {
-      args: ["openssl"],
-      stdout: "piped",
-      stderr: "null",
-    }).output();
-    const openssl = find.success
-      ? new TextDecoder().decode(find.stdout).split("\n")[0].trim()
-      : "C:\\Program Files\\Git\\usr\\bin\\openssl.exe";
-    const made = await new Deno.Command(openssl, {
-      args: [
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-keyout",
-        keyFile,
-        "-out",
-        certFile,
-        "-days",
-        "2",
-        "-subj",
-        "/CN=notes.test",
-        "-addext",
-        "subjectAltName=DNS:notes.test",
-        "-addext",
-        "basicConstraints=critical,CA:TRUE",
-        "-addext",
-        "keyUsage=critical,keyCertSign,digitalSignature,keyEncipherment",
-        "-addext",
-        "extendedKeyUsage=serverAuth",
-      ],
-      stdout: "null",
-      stderr: "null",
-    }).output();
-    if (!made.success) return null;
-    const added = await new Deno.Command("certutil", {
-      args: ["-addstore", "-f", "Root", certFile],
-      stdout: "null",
-      stderr: "null",
-    }).output();
-    if (!added.success) return null;
-    return {
-      cert: Deno.readTextFileSync(certFile),
-      key: Deno.readTextFileSync(keyFile),
-    };
-  } catch {
-    return null;
-  }
-}
-
 export async function checkDocsVideo(
   bin: string,
   d: Record<string, unknown>,
@@ -111,21 +53,18 @@ export async function checkDocsVideo(
 ): Promise<void> {
   const ffmpeg = await ffmpegExe();
   let server: Deno.HttpServer;
-  let base = "http://notes.test:8080";
-  const tls = await localTls();
-  d.tls = !!tls;
-  const listen = (port: number) => {
-    const opts = { hostname: "127.0.0.1", port, onListen() {} };
-    return tls
-      ? Deno.serve({ ...opts, cert: tls.cert, key: tls.key }, handler())
-      : Deno.serve(opts, handler());
-  };
+  let base = "http://localhost:8080";
   try {
-    server = listen(tls ? 443 : 8080);
-    base = tls ? "https://notes.test" : "http://notes.test:8080";
+    server = Deno.serve(
+      { hostname: "127.0.0.1", port: 8080, onListen() {} },
+      handler(),
+    );
   } catch {
-    server = listen(tls ? 8443 : 8081);
-    base = (tls ? "https" : "http") + "://notes.test:" + (tls ? 8443 : 8081);
+    server = Deno.serve(
+      { hostname: "127.0.0.1", port: 8181, onListen() {} },
+      handler(),
+    );
+    base = "http://localhost:8181";
   }
   Deno.mkdirSync(DIR, { recursive: true });
   const s = await start(bin, {
@@ -134,8 +73,6 @@ export async function checkDocsVideo(
       ...QUIET,
       "hune.theme.mode": "day",
       "intl.locale.requested": "en-US",
-      "network.dns.localDomains": "notes.test",
-      "security.enterprise_roots.enabled": true,
     },
   });
   const { m } = s;
@@ -165,18 +102,18 @@ export async function checkDocsVideo(
     const scenes: Record<string, Step[]> = {
       tour: [
         [300, tab("/field-notes")],
-        [1800, tab("/reading-list")],
-        [3300, tab("/trail-map")],
-        [4800, tab("/recipes")],
+        [1300, tab("/reading-list")],
+        [2300, tab("/trail-map")],
+        [3300, tab("/recipes")],
         [
-          6300,
+          4400,
           `const t = window.__t; const grp = gBrowser.addTabGroup([t[1], t[2]], { label: "Reading", insertBefore: t[1] }); window.__g = grp; Services.prefs.setStringPref("hune.tabs.folders", JSON.stringify({ [grp.id]: { color: "#6d7f4a", icon: "star" } })); return true;`,
         ],
-        [8000, `window.__g.collapsed = true; return true;`],
-        [9500, `window.__g.collapsed = false; return true;`],
-        [11000, dots(1)],
-        [13200, dots(0)],
-        [15000, `return true;`],
+        [5800, `window.__g.collapsed = true; return true;`],
+        [7000, `window.__g.collapsed = false; return true;`],
+        [8200, dots(1)],
+        [10000, dots(0)],
+        [11400, `return true;`],
       ],
       spaces: [
         [
@@ -184,29 +121,29 @@ export async function checkDocsVideo(
           `window.dispatchEvent(new CustomEvent("hune-space-theme-open")); return true;`,
         ],
         ...["dusk", "rose", "sage", "sky", "violet"].map((c, i): Step => [
-          1800 + i * 1100,
+          1200 + i * 800,
           `document.querySelector('#hune-space-card .hsc-colors .hsc-color[data-key="${c}"]').click(); return true;`,
         ]),
         [
-          7800,
+          5500,
           `document.querySelector("#hune-space-card .hsc-ok")?.click(); return true;`,
         ],
-        [10000, `return true;`],
+        [7400, `return true;`],
       ],
       compact: [
         [500, lx(false)],
-        [2500, lx(true)],
+        [2000, lx(true)],
         [
-          4000,
+          3200,
           pref(
             `Services.prefs.setStringPref("hune.compact.mode", "full"); Services.prefs.setBoolPref("hune.compact.enabled", true);`,
           ),
         ],
         [
-          6500,
+          5200,
           pref(`Services.prefs.setBoolPref("hune.compact.enabled", false);`),
         ],
-        [8500, `return true;`],
+        [6800, `return true;`],
       ],
       panel: [
         [
@@ -214,18 +151,18 @@ export async function checkDocsVideo(
           `document.getElementById("trust-icon-container")?.click(); return true;`,
         ],
         [
-          2400,
+          1800,
           `document.querySelector("#trustpanel-popup moz-toggle")?.click(); return true;`,
         ],
         [
-          4200,
+          3200,
           `document.querySelector("#trustpanel-popup moz-toggle")?.click(); return true;`,
         ],
         [
-          6000,
+          4600,
           `PanelMultiView.hidePopup(document.getElementById("trustpanel-popup")); return true;`,
         ],
-        [7000, `return true;`],
+        [5600, `return true;`],
       ],
       theme: [
         [
@@ -233,10 +170,10 @@ export async function checkDocsVideo(
           pref(`Services.prefs.setStringPref("hune.theme.mode", "night");`),
         ],
         [
-          3800,
+          3000,
           pref(`Services.prefs.setStringPref("hune.theme.mode", "day");`),
         ],
-        [6800, `return true;`],
+        [5200, `return true;`],
       ],
     };
     for (const [name, steps] of Object.entries(scenes)) {
