@@ -123,20 +123,32 @@ zip is published next to it.
 
 ## Performance
 
-Measured on one PC (Core i7-10700K, Windows 11), the browser already run once,
-medians of five rounds, release candidate 11:
+Measured on 2026-12-12 on a GitHub Actions Windows runner (Xeon Platinum
+8370C, 4 vCPU, 16 GB, Windows Server 2025), not a desktop PC: every browser
+in the same job, one after the other, on the same local pages. Each browser
+had already run once on its profile; medians of five rounds
+([run](https://github.com/hune-browser/hune/actions/runs/49033014356)):
 
-| | Hune | Zen | Firefox 133 | Chrome | Edge |
+| | Hune 1.0.0 | Zen 1.26b | Firefox 162.0 | Chrome 158 | Edge 158 |
 |---|---|---|---|---|---|
-| Memory, idle | 287 MB | 329 MB | 219 MB | 104 MB | 119 MB |
-| Memory, 10 tabs | 337 MB | 368 MB | 288 MB | 231 MB | 235 MB |
+| Memory, idle | 304 MB | 320 MB | 320 MB | 109 MB | 80 MB |
+| Memory, 10 tabs | 343 MB | 358 MB | 364 MB | 216 MB | 205 MB |
+| Processes, 10 tabs | 12 | 14 | 15 | 18 | 17 |
+| Start to first page | 1.43 s | 2.09 s | 1.09 s | 0.50 s | 0.53 s |
+| Heavy page load | 161 ms | 174 ms | 135 ms | 155 ms | 175 ms |
+| JavaScript test | 550 ms | 460 ms | 392 ms | 615 ms | 620 ms |
 
-Hune is ahead of Zen. It is behind Firefox 133, Chrome and Edge on memory, and
-it starts more slowly than Chrome and Edge. It uses fewer processes with ten
-tabs and loads a heavy page faster. The method, all the figures and what they
-do not show are on the [compare page](https://hunebrowser.app/compare) and in
-[`gecko/docs/bench-browsers.md`](gecko/docs/bench-browsers.md). They will be
-redone on the final build.
+Hune uses a little less memory than Zen and Firefox 162 and the fewest
+processes with ten tabs. Firefox 162 starts faster, loads the heavy page
+faster and wins the JavaScript test; Zen is also faster on that test. Chrome
+and Edge use about a third of Hune's memory at idle and start nearly three
+times faster. On a brand new profile (another runner of the same run) Firefox
+uses slightly less memory than Hune (328 MB against 338 MB at idle). Hune
+1.0.0 runs Gecko 161, one version behind Firefox 162. The method, both tables
+and what they do not show are on the
+[compare page](https://hunebrowser.app/compare) and in
+[`gecko/docs/bench-browsers.md`](gecko/docs/bench-browsers.md); the workflow
+is [`hune-bench.yml`](.github/workflows/hune-bench.yml).
 
 ## Privacy
 
