@@ -266,6 +266,9 @@
 //               selected tab shows nothing else of it in icons only; the
 //               site panel's rows, buttons and back button small; the
 //               private window's icon (hune.exe's group 5) Hune's own.
+//   docs-media  only with --only docs-media: the real browser, day and night,
+//               saved as stills and frames for the README and the site
+//               (hune/qa-media.ts); it never fails a run.
 //   zoom-pan    holding the left button pans a page enlarged by Hune's
 //               zoom by the drag's distance; a click stays a click
 //               (hune/qa-rc13pages.ts).
@@ -498,6 +501,7 @@ import {
   checkRc18StarPanel,
   checkRc18ZoomFree,
 } from "./qa-rc18.ts";
+import { checkDocsMedia } from "./qa-media.ts";
 import {
   checkRc19FolderFold,
   checkRc19PrivateIcon,
@@ -843,6 +847,7 @@ async function main(): Promise<void> {
   await go("rc19-folder-fold", (d, f) => checkRc19FolderFold(bin, d, f));
   await go("rc19-site-panel", (d, f) => checkRc19SitePanel(bin, d, f));
   await go("rc19-private-icon", (d, f) => checkRc19PrivateIcon(bin, d, f));
+  await go("docs-media", (d, f) => checkDocsMedia(bin, d, f));
   await go(
     "prelaunch",
     (d, f) => checkPrelaunch(bin, Number(arg("--prelaunch-rounds", "4")), d, f),
