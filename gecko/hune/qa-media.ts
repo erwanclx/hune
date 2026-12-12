@@ -483,7 +483,7 @@ export async function checkDocsMatrix(
         }
         await chrome(
           m,
-          `window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return true;`,
+          `document.querySelector("#hune-space-card .hsc-cancel")?.click(); return true;`,
         );
         await sleep(600);
         await chrome(
