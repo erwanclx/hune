@@ -463,9 +463,13 @@ release when, since the previous release (`notes.ts securityReasons`):
    `strings.ts --check`, the installer's silent test and the manifest's
    body with its `rollout`, **not signed**. Then a **draft** GitHub
    release with the notes, the installer, the zip and the per-file list.
-3. **Release**, in the GitHub environment `release`, which waits for a
-   reviewer: download the draft, run `TESTER.md`'s short list, then
-   approve the job in the run. Only then is the release key read: the job
+3. **Approve**, only when the release needs it (see "Who approves what"):
+   the job `approve`, in the environment `release-approval` (required
+   reviewer, no secret). Download the draft, run `TESTER.md`'s short list,
+   then approve the job in the run. A patch release skips it.
+   **Release**, in the environment `release` (the secrets, no reviewer),
+   after `approve` or when it was skipped. Only then is the release key
+   read: the job
    (Windows) signs the manifest (`release.ts sign`, which stamps `seq`)
    and checks the signature, then runs the **update test**: the previous
    release's portable zip, unpacked, updates itself to this one from a
@@ -507,6 +511,26 @@ manifest signed with a throwaway key, copied to a local folder under
 published and the exact `aws` commands of the real upload. A dispatch
 can only be a dry run: `dry_run=false` stops at the first step.
 
+### Who approves what
+
+The guard job compares the tag's version with the latest published release
+and shows the decision in the run's summary (outputs `bump` and
+`needs_approval`):
+
+| Release | Example after 1.0.0 | Approval click |
+| --- | --- | --- |
+| Patch: same major.minor, higher patch, no security reason | 1.0.1 | none |
+| Patch with a security reason (`security: true` in the tag message, a `security:` commit, a new Firefox runtime) | 1.0.1 | one |
+| Minor | 1.1.0 | one |
+| Major, or the first release | 2.0.0 | one |
+
+Anything that does not parse, or is not above the previous release, counts
+as major. The click is the job `approve` (environment `release-approval`,
+required reviewer, no secret). The job `release` (environment `release`,
+the secrets, no reviewer) runs after it, or when it was skipped, and never
+after a rejected, failed or cancelled `approve`. The `verify` job still
+runs after every real release. A dry run needs neither environment.
+
 ### How to ship 1.0.1
 
 From `gecko/`, on the default branch, clean and up to date
@@ -534,8 +558,9 @@ work). The command (`hune/release-cut.ts`):
    50`, or `--security` for 100 and `security: true`) and pushes the tag.
 
 Then the release workflow runs: download the draft from the run, install
-it, `TESTER.md`'s short list, approve the environment `release`, and
-watch the verify job go green. To reword the notes, edit `CHANGELOG.md`
+it, `TESTER.md`'s short list, and watch the verify job go green. A plain
+patch needs no approval; a security patch, a minor or a major waits for
+the click in `approve` (environment `release-approval`). To reword the notes, edit `CHANGELOG.md`
 before step 3 (run without `--yes` first: the commit stays local) or in a
 pull request; the workflow publishes CHANGELOG.md's section.
 
@@ -556,19 +581,33 @@ ship the next number.
   HUNE_RELEASE_KEY --repo hune-browser/hune` if one was ever set), the
   public key into `hune/release-public-key.txt`, committed. Keep a copy
   of the private key in the password manager.
-- **Environment `release`**: required reviewer TomaTV, deployments only
-  from tags `v*` and the branches `main` and `release/*` (custom policy,
-  nothing else). Set with:
+- **Environment `release-approval`**: required reviewer TomaTV, no secret,
+  deployments only from tags `v*` and the branches `main` and `release/*`
+  (custom policy, nothing else). The human gate of `release.yml`'s job
+  `approve`. Set with:
   ```
-  gh api -X PUT repos/hune-browser/hune/environments/release --input - <<'EOF'
+  gh api -X PUT repos/hune-browser/hune/environments/release-approval --input - <<'EOF'
   {"reviewers":[{"type":"User","id":<TomaTV's user id: gh api users/TomaTV --jq .id>}],
    "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
   EOF
-  gh api -X POST repos/hune-browser/hune/environments/release/deployment-branch-policies -f name='v*' -f type=tag
-  gh api -X POST repos/hune-browser/hune/environments/release/deployment-branch-policies -f name=main -f type=branch
-  gh api -X POST repos/hune-browser/hune/environments/release/deployment-branch-policies -f name='release/*' -f type=branch
-  gh api repos/hune-browser/hune/environments/release/deployment-branch-policies --jq '.branch_policies[] | [.type, .name] | @tsv'
+  gh api -X POST repos/hune-browser/hune/environments/release-approval/deployment-branch-policies -f name='v*' -f type=tag
+  gh api -X POST repos/hune-browser/hune/environments/release-approval/deployment-branch-policies -f name=main -f type=branch
+  gh api -X POST repos/hune-browser/hune/environments/release-approval/deployment-branch-policies -f name='release/*' -f type=branch
+  gh api repos/hune-browser/hune/environments/release-approval/deployment-branch-policies --jq '.branch_policies[] | [.type, .name] | @tsv'
   ```
+- **Environment `release`**: the secrets, **no required reviewer** (the
+  approval is the job `approve` above), deployments only from tags `v*`
+  and the branches `main` and `release/*`. To remove the reviewer of an
+  environment set up with one:
+  ```
+  gh api -X PUT repos/hune-browser/hune/environments/release --input - <<'EOF'
+  {"reviewers":[],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+  EOF
+  gh api repos/hune-browser/hune/environments/release --jq '.protection_rules'
+  ```
+  Branch policies are set as for `release-approval` (same three
+  commands with `release`). Until `release` has no reviewer, a patch
+  release still waits at `release`.
   Its secrets: `HUNE_RELEASE_KEY` (above), `R2_ACCOUNT_ID`,
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (`gh secret set <name> --env
   release --repo hune-browser/hune`). The R2 key is an R2 API token with
@@ -605,7 +644,7 @@ gh workflow run release-rollout.yml --ref main -f version=1.1.0 -f rollout=50
 ```
 
 `release-rollout.yml` runs only from `main` or a `release/*` branch, in
-the environment `release` (so it waits for approval), in its own
+the environment `release` (once `release` has no reviewer, it runs without a click: it only widens or stops a share, never publishes a new version), in its own
 concurrency group: a rollout to 0 never waits behind a release workflow
 waiting for its own approval. It reads the manifest from the bucket,
 checks it is that version and signed by the release key, signs it again
