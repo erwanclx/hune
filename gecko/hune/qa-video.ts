@@ -9,10 +9,13 @@
 //               (v-window-around.png keeps the frame and 4 px around), while the
 //               real Windows cursor and keyboard drive it (user32 through one
 //               PowerShell helper: eased glides of 10 ms steps, real clicks,
-//               drags and keys). One clip per feature, written to
+//               drags and keys). One clip per feature, written lossless to
 //               shots/docs-media/v-<scene>.mkv with the grab times kept
-//               (no duplicated frames), so the real frame rate is measured:
-//                 tour     a new tab typed in, a tab dragged onto another into
+//               (no duplicated frames), so the real frame rate is measured,
+//               and v-<scene>-cursor.txt, the cursor's path (Unix ms, x, y,
+//               m|d|u) to draw it on the clip when the runner hides it:
+//                 tour     a new tab, its address typed (with http://: the
+//                          pages are http), a tab dragged onto another into
 //                          a folder named in its editor, fold, unfold, a
 //                          space switch and back
 //                 spaces   the space menu, Edit, the five colours, Save
@@ -133,7 +136,27 @@ public static class HuneIn {
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [DllImport("user32.dll")] static extern short VkKeyScan(char c);
   [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint p);
+  [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long t);
+  [StructLayout(LayoutKind.Sequential)] public struct CI { public int size; public int flags; public IntPtr h; public P pt; }
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CI c);
+  [StructLayout(LayoutKind.Sequential)] public struct MK { public uint size, flags, max, time, ctrl, r1, r2; }
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, ref MK m, uint f);
   static HuneIn() { timeBeginPeriod(1); }
+  // Each cursor position with its time (Unix ms, the clock of gdigrab's
+  // frame times): the runner may hide the cursor, so it is drawn after.
+  static System.Text.StringBuilder log = new System.Text.StringBuilder();
+  static double Now() { long t; GetSystemTimePreciseAsFileTime(out t); return (t - 116444736000000000L) / 10000.0; }
+  static void Note(int x, int y, string what) {
+    log.Append(Now().ToString("F1", System.Globalization.CultureInfo.InvariantCulture)).Append(' ').Append(x).Append(' ').Append(y).Append(' ').Append(what).Append(';');
+  }
+  static void SetCursor(int x, int y) { SetCursorPos(x, y); Note(x, y, "m"); }
+  public static void Mark() { log.Clear(); P a; GetCursorPos(out a); Note(a.X, a.Y, "m"); }
+  public static string Dump() { var s = log.ToString(); log.Clear(); return s; }
+  public static string Shown() { var c = new CI(); c.size = Marshal.SizeOf(c); GetCursorInfo(ref c); return c.flags.ToString(); }
+  public static string MouseKeys() {
+    var m = new MK(); m.size = (uint)Marshal.SizeOf(m); m.flags = 3; m.max = 100; m.time = 1000; m.ctrl = 1;
+    return SystemParametersInfo(0x37, m.size, ref m, 2).ToString();
+  }
   static void Until(Stopwatch sw, double ms) {
     while (sw.Elapsed.TotalMilliseconds < ms) {
       if (ms - sw.Elapsed.TotalMilliseconds > 2) Thread.Sleep(1); else Thread.SpinWait(100);
@@ -146,11 +169,14 @@ public static class HuneIn {
     for (int i = 1; i <= steps; i++) {
       double t = (double)i / steps;
       double e = t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
-      SetCursorPos((int)Math.Round(a.X + (x - a.X) * e), (int)Math.Round(a.Y + (y - a.Y) * e));
+      SetCursor((int)Math.Round(a.X + (x - a.X) * e), (int)Math.Round(a.Y + (y - a.Y) * e));
       Until(sw, ms * t);
     }
   }
-  public static void Button(uint f) { mouse_event(f, 0, 0, 0, UIntPtr.Zero); }
+  public static void Button(uint f) {
+    mouse_event(f, 0, 0, 0, UIntPtr.Zero);
+    P a; GetCursorPos(out a); Note(a.X, a.Y, (f & 0x0A) != 0 ? "d" : "u");
+  }
   public static void Key(byte vk, bool up) { keybd_event(vk, 0, up ? 2u : 0u, UIntPtr.Zero); }
   public static void Type(string s, int ms) {
     foreach (char c in s) {
@@ -177,8 +203,12 @@ while ($true) {
       'rup' { [HuneIn]::Button(16) }
       'key' { $n = $a[1].Split(' '); [HuneIn]::Key([byte][int]$n[0], $n[1] -eq 'up') }
       'type' { [HuneIn]::Type($a[1], 60) }
+      'mark' { [HuneIn]::Mark() }
+      'dump' { $r = [HuneIn]::Dump() }
+      'shown' { $r = [HuneIn]::Shown() }
+      'mousekeys' { $r = [HuneIn]::MouseKeys() + ' ' + [HuneIn]::Shown() }
     }
-    [Console]::Out.WriteLine('ok')
+    if ($r) { [Console]::Out.WriteLine('ok ' + $r); $r = $null } else { [Console]::Out.WriteLine('ok') }
   } catch { [Console]::Out.WriteLine('err ' + $_.Exception.Message) }
   [Console]::Out.Flush()
 }
@@ -230,10 +260,13 @@ class Input {
     return line;
   }
 
-  async send(cmd: string): Promise<void> {
+  async send(cmd: string): Promise<string> {
     await this.#w.write(new TextEncoder().encode(cmd + "\n"));
     const r = await this.#line();
-    if (r !== "ok") throw new Error(`input "${cmd}": ${r}`);
+    if (r !== "ok" && !r.startsWith("ok ")) {
+      throw new Error(`input "${cmd}": ${r}`);
+    }
+    return r.slice(3);
   }
 
   glide(p: number[], ms: number) {
@@ -298,9 +331,11 @@ const sidebarGap = () => {
 `;
 
 /**
- * How much of each edge line of a frame (rgb24) differs from the line 3 px
- * inside. A border line (the desktop, the frame's edge) runs the whole
- * length: over 85 % of it apart. The window's own parts never do.
+ * How much of each edge line of a frame (rgb24) stands out from the line
+ * 3 px inside: lighter by more than 12 (the white line of the frame's top)
+ * or apart by more than 40 (the desktop, a dark frame edge). A border line
+ * runs the whole length: over 85 % of it. The window's own parts never do
+ * (the peeking sidebar's shadow at the left edge is darker, by about 20).
  */
 export function edgeLines(
   px: Uint8Array,
@@ -308,12 +343,15 @@ export function edgeLines(
   h: number,
 ): Record<string, number> {
   const at = (x: number, y: number) => (y * w + x) * 3;
-  const apart = (i: number, j: number) =>
-    Math.max(
-      Math.abs(px[i] - px[j]),
-      Math.abs(px[i + 1] - px[j + 1]),
-      Math.abs(px[i + 2] - px[j + 2]),
-    );
+  const apart = (i: number, j: number) => {
+    let lighter = 0;
+    let far = 0;
+    for (let c = 0; c < 3; c++) {
+      lighter = Math.max(lighter, px[i + c] - px[j + c]);
+      far = Math.max(far, Math.abs(px[i + c] - px[j + c]));
+    }
+    return lighter > 12 || far > 40 ? 13 : 0;
+  };
   const row = (y: number, ref: number) => {
     let n = 0;
     for (let x = 4; x < w - 4; x++) if (apart(at(x, y), at(x, ref)) > 12) n++;
@@ -366,11 +404,6 @@ export async function checkDocsVideo(
       ...QUIET,
       "hune.theme.mode": "day",
       "intl.locale.requested": "en-US",
-      // The pages are on http://localhost: an address typed without its
-      // scheme stays on http.
-      "dom.security.https_first": false,
-      "dom.security.https_first_schemeless": false,
-      "browser.fixup.fallback-to-https": false,
     },
   });
   const { m } = s;
@@ -566,6 +599,9 @@ export async function checkDocsVideo(
 
     input = await Input.open(DIR);
     const inp = input;
+    // Without a mouse, Windows hides the cursor; MouseKeys shows it.
+    d.cursorShown = await inp.send("shown");
+    d.mouseKeys = await inp.send("mousekeys");
     const go = async (expr: string, ms = 650) => {
       const p = await at(expr);
       if (!p) throw new Error(`not on screen: ${expr}`);
@@ -579,7 +615,6 @@ export async function checkDocsVideo(
       }
       return false;
     };
-    const host = base.replace(/^https?:\/\//, "");
     const addTab = (p: string, select = true) =>
       g(
         `const t = gBrowser.addTrustedTab(${JSON.stringify(base + p)}); ${
@@ -613,7 +648,7 @@ export async function checkDocsVideo(
           await sleep(250);
           await inp.click();
           await sleep(650);
-          await inp.send(`type ${host}/trail-map`);
+          await inp.send(`type ${base}/trail-map`);
           await sleep(250);
           await inp.key(VK.enter);
           await sleep(1300);
@@ -896,12 +931,14 @@ export async function checkDocsVideo(
       if (r0) await inp.glide(r0, 1);
       await sleep(500);
       const file = path.join(DIR, `v-${name}.mkv`);
+      await inp.send("mark");
+      const spawned = Date.now();
       const child = new Deno.Command(ffmpeg, {
         args: [
           "-y",
           "-nostats",
           "-loglevel",
-          "warning",
+          "info",
           "-f",
           "gdigrab",
           "-framerate",
@@ -923,7 +960,7 @@ export async function checkDocsVideo(
           "-preset",
           "ultrafast",
           "-crf",
-          "10",
+          "0",
           "-pix_fmt",
           "yuv444p",
           file,
@@ -946,7 +983,18 @@ export async function checkDocsVideo(
       await w.close();
       const done = await child.output();
       const log = new TextDecoder().decode(done.stderr).trim();
-      const result: Record<string, unknown> = { log: log.slice(-1500) };
+      // The cursor's path, Unix ms: drawn on the clip from gdigrab's first
+      // frame time (its input's "start", Unix seconds).
+      await Deno.writeTextFile(
+        path.join(DIR, `v-${name}-cursor.txt`),
+        (await inp.send("dump")).replaceAll(";", "\n"),
+      );
+      const result: Record<string, unknown> = {
+        start: Number(/start: ([\d.]+)/.exec(log)?.[1] ?? NaN),
+        spawned,
+        crop,
+        log: log.slice(-1500),
+      };
       d[name] = result;
       try {
         result.bytes = Deno.statSync(file).size;
