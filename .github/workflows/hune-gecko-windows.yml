@@ -1,9 +1,9 @@
 # Hune on Gecko: portable Windows x64 build.
 #
-# Runs on manual dispatch, when gecko/ci/RUN changes, and on pushes that
-# touch packaging (package.ts, apply.ts, the installer, workflows). Runs
-# superseded by a newer push are cancelled. Every run is logged in
-# gecko/JOURNAL.md.
+# Runs on manual dispatch and on pushes to main and release/* that touch
+# packaging (package.ts, apply.ts, the installer, this workflow, gecko/ci/RUN).
+# A push to any other branch never starts it (gecko/docs/ci-rules.md). Runs
+# superseded by a newer push are cancelled.
 #
 # The job does not compile Gecko: it downloads Floorp's prebuilt Firefox
 # runtime (gecko/floorp-runtime.lock.json, sha256 checked), builds Hune's
@@ -30,9 +30,9 @@ on:
         type: boolean
         default: false
       visual:
-        description: "With test: run the visual bench (false = a faster run, interface untouched)"
+        description: "With test: run the visual bench (4 more runners, about 9 minutes)"
         type: boolean
-        default: true
+        default: false
       lang:
         description: "With test: interface language of the visual bench (en-US, fr-FR...)"
         type: string
@@ -50,7 +50,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [gecko, main]
+    branches: [main, "release/**"]
     paths:
       - gecko/ci/RUN
       - gecko/hune/**
@@ -63,6 +63,10 @@ on:
       - .github/workflows/hune-gecko-windows.yml
       # Notes next to the code do not change the package.
       - "!gecko/hune/**/*.md"
+
+# Deno's cache folder, out of the checkout (saved by green jobs only).
+env:
+  DENO_DIR: ${{ github.workspace }}/../deno-dir
 
 permissions:
   contents: read
@@ -123,8 +127,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-          cache: true
-          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
 
       - name: Cache Firefox runtime and rcedit
         uses: actions/cache@v4
@@ -206,9 +217,11 @@ jobs:
           cp _dist/hune-smoke/shot.png _dist/hune-smoke/shot-blank.png
           deno run -A hune/smoke.ts --target windows --url https://example.org/
 
+      # Run once more after a failure, the second result kept and a pass
+      # then marked flaky (warning and summary), like the QA checks.
       - name: Session smoke test (page, settings, console, clean quit)
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.smoke }}
-        run: deno run -A hune/session-smoke.ts --target windows
+        run: deno run -A hune/qa.ts step session-smoke "blocks daily use" --retry --out _dist/hune-qa -- deno run -A hune/session-smoke.ts --target windows
 
       - name: No Firefox, Mozilla or Floorp text in the built package
         run: deno run -A hune/strings.ts --check
@@ -250,5 +263,14 @@ jobs:
           path: |
             gecko/_dist/hune-smoke
             gecko/_dist/hune-session-smoke
+            gecko/_dist/hune-qa
           retention-days: 3
           if-no-files-found: ignore
+
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}

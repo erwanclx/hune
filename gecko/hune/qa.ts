@@ -300,7 +300,8 @@
 // one report holds every step of the CI workflow.
 
 import * as path from "@std/path";
-import { ALL_CHECKS, selectChecks, shardOf } from "./qa-presets.ts";
+import { ALL_CHECKS, NAMED_ONLY, selectChecks, shardOf } from "./qa-presets.ts";
+import { checkSessionSmoke } from "./qa-session.ts";
 import {
   afterRetry,
   arg,
@@ -317,6 +318,7 @@ import {
   quit,
   ROOT,
   runCheck,
+  setResultTag,
   type Severity,
   sleep,
   start,
@@ -638,6 +640,17 @@ async function runStep(
     console.log(`[qa] step ${name} failed: run again once`);
     await sleep(RETRY_PAUSE_MS);
     result = afterRetry(result, await stepOnce(name, severity, cmd));
+    // Visible on the run's page, not only in the report (ci-rules.md).
+    const line = result.ok
+      ? `${name} failed, then passed when run again: flaky`
+      : `${name} failed twice`;
+    console.log(`::warning title=${name}::${line}`);
+    const summary = Deno.env.get("GITHUB_STEP_SUMMARY");
+    if (summary) {
+      Deno.writeTextFileSync(summary, `- \`${name}\`: ${line}\n`, {
+        append: true,
+      });
+    }
   }
   Deno.writeTextFileSync(
     path.join(OUT, `step-${name}.json`),
@@ -708,7 +721,7 @@ async function main(): Promise<void> {
     arg("--only", ""),
     arg("--preset", ""),
     ALL_CHECKS,
-    ["packs", "packs-download", "docs-media", "docs-matrix"],
+    [...NAMED_ONLY, "docs-media", "docs-matrix"],
   );
   const shard = arg("--shard", "");
   if (shard) {
@@ -725,237 +738,269 @@ async function main(): Promise<void> {
     d: Record<string, unknown>,
     f: Finding[],
   ) => Promise<string | void>;
-  const toRetry: Array<[string, CheckFn, CheckResult]> = [];
+  const toRetry: Array<[string, CheckFn, CheckResult, string]> = [];
+  // --tag t and --times k (measuring a flake on the CI, ci-rules.md): every
+  // chosen check runs k times, its results named <check>@t.1 ... @t.k.
+  const tag = arg("--tag", "");
+  const times = Math.max(1, Number(arg("--times", "1")));
+  let runTag = tag;
   const go = async (name: string, fn: CheckFn) => {
     if (!only.includes(name)) return;
+    setResultTag(runTag);
     const r = await runCheck(name, fn);
-    if (!r.ok && !r.skipped) toRetry.push([name, fn, r]);
+    if (!r.ok && !r.skipped) toRetry.push([name, fn, r, runTag]);
   };
-  await go("pages", (d, f) => checkPages(bin, langs, themes, d, f));
-  await go("onboarding", (d, f) => checkOnboarding(bin, d, f));
-  await go("onboarding-fit", (d, f) => checkOnboardingFit(bin, d, f));
-  await go("import-progress", (d, f) => checkImportProgress(bin, d, f));
-  await go("import-favicons", (d, f) => checkImportFavicons(bin, d, f));
-  await go("rc10-import", (d, f) => checkRc10Import(bin, d, f));
-  await go(
-    "import-icons-budget",
-    (d, f) => checkImportIconsBudget(bin, d, f),
-  );
-  await go("import-extensions", (d, f) => checkImportExtensions(bin, d, f));
-  await go("logo-plates", (d, f) => checkLogoPlates(bin, d, f));
-  await go("import-card-ring", (d, f) => checkImportCardRing(bin, d, f));
-  await go("import-names", (d, f) => checkImportNames(bin, d, f));
-  await go("onboarding-rings", (d, f) => checkOnboardingRings(bin, d, f));
-  await go("urlbar-loader", (d, f) => checkUrlbarLoader(bin, d, f));
-  await go("translations-name", (d, f) => checkTranslationsName(bin, d, f));
-  await go("private-favicon", (d, f) => checkPrivateFavicon(bin, d, f));
-  await go("test-page", (d, f) => checkTestPage(bin, d, f));
-  await go("engines-logos", (d, f) => checkEnginesLogos(bin, d, f));
-  await go("engines-brands", (d, f) => checkEnginesBrands(bin, d, f));
-  await go("onboarding-spaces", (d, f) => checkOnboardingSpaces(bin, d, f));
-  await go("onboarding-language", (d, f) => checkOnboardingLanguage(bin, d, f));
-  await go("bookmarks", (d, f) => checkBookmarks(bin, d, f));
-  await go("features", (d, f) => checkFeatures(bin, d, f));
-  await go("budget", (d, f) => checkBudget(bin, d, f));
-  await go("reduce-transparency", (d, f) => checkReduceTransparency(bin, d, f));
-  await go("sleeping-titles", (d, f) => checkSleepingTitles(bin, d, f));
-  await go("routes", (d, f) => checkRoutes(bin, d, f));
-  await go("selects", (d, f) => checkSelects(bin, d, f));
-  await go("offline", (d, f) => checkOffline(bin, d, f));
-  await go("reminder", (d, f) => checkReminder(bin, d, f));
-  await go("prefs", (d, f) => checkPrefs(bin, d, f));
-  await go("migration", (d, f) => checkMigration(bin, d, f));
-  await go("newtab", (d, f) => checkNewTab(bin, d, f));
-  await go("newtab-url", (d, f) => checkNewTabUrl(bin, d, f));
-  await go("newtab-links", (d, f) => checkNewTabLinks(bin, d, f));
-  await go("newtab-page", (d, f) => checkNewTabPage(bin, d, f));
-  await go(
-    "newtab-background",
-    (d, f) => checkNewTabBackground(bin, d, f),
-  );
-  await go("no-dev-urls", (d, f) => checkNoDevUrls(bin, d, f));
-  await go("adblock-unpinned", (d, f) => checkAdblockUnpinned(bin, d, f));
-  await go("sandbox-dirs", (d, f) => checkSandboxDirs(bin, d, f));
-  await go("pages-glow", (d, f) => checkPagesGlow(bin, d, f));
-  await go("neterror", (d, f) => checkNetError(bin, d, f));
-  await go("ext-empty-card", (d, f) => checkExtensionsEmptyCard(bin, d, f));
-  await go("long-address", (d, f) => checkLongAddress(bin, d, f));
-  await go("urlbar-focus", (d, f) => checkUrlbarFocus(bin, d, f));
-  await go("popup-tint", (d, f) => checkPopupTint(bin, d, f));
-  await go("caption-corner", (d, f) => checkCaptionCorner(bin, d, f));
-  await go("private", (d, f) => checkPrivate(bin, d, f));
-  await go("private-surfaces", (d, f) => checkPrivateSurfaces(bin, d, f));
-  await go("spaces-rc10", (d, f) => checkSpacesRc10(bin, d, f));
-  await go("private-spaces", (d, f) => checkPrivateSpaces(bin, d, f));
-  await go("zoom-pill", (d, f) => checkZoomPill(bin, d, f));
-  await go("shortcuts", (d, f) => checkShortcuts(bin, d, f));
-  await go("compact-key", (d, f) => checkCompactKey(bin, d, f));
-  await go("rtl-chrome", (d, f) => checkRtlChrome(bin, d, f));
-  await go("chrome-align", (d, f) => checkChromeAlign(bin, d, f));
-  await go("sidebar-right", (d, f) => checkSidebarRight(bin, d, f));
-  await go("edge-distance", (d, f) => checkEdgeDistance(bin, d, f));
-  await go("media", (d, f) => checkMedia(bin, d, f));
-  await go("compact-reveal", (d, f) => checkCompactReveal(bin, d, f));
-  await go("icons-only-geometry", (d, f) => checkIconsOnly(bin, d, f));
-  await go("sidebar-resize", (d, f) => checkSidebarResize(bin, d, f));
-  await go("tab-menu-context", (d, f) => checkTabMenuContext(bin, d, f));
-  await go("newtab-row", (d, f) => checkNewTabRow(bin, d, f));
-  await go("space-menu", (d, f) => checkSpaceMenu(bin, d, f));
-  await go("menu-hover", (d, f) => checkMenuHover(bin, d, f));
-  await go("extensions-empty", (d, f) => checkExtensionsEmpty(bin, d, f));
-  await go("folders", (d, f) => checkFolders(bin, d, f));
-  await go("tab-sleep", (d, f) => checkTabSleep(bin, d, f));
-  await go("folders-rc5", (d, f) => checkFoldersRc5(bin, d, f));
-  await go("folder-kept", (d, f) => checkFolderStays(bin, d, f));
-  await go("sidebar-rc6", (d, f) => checkSidebarRc6(bin, d, f));
-  await go("space-editor", (d, f) => checkSpaceEditor(bin, d, f));
-  await go("tabs-rc6", (d, f) => checkTabsRc6(bin, d, f));
-  await go("undo-toast", (d, f) => checkUndoToast(bin, d, f));
-  await go("sleep-icon", (d, f) => checkSleepIcon(bin, d, f));
-  await go("tab-favicons", (d, f) => checkTabFavicons(bin, d, f));
-  await go("launcher-search", (d, f) => checkLauncherSearch(bin, d, f));
-  await go("spaces-locale", (d, f) => checkSpacesLocale(bin, d, f));
-  await go("spaces-switcher", (d, f) => checkSpacesSwitcher(bin, d, f));
-  await go("space-tint", (d, f) => checkSpaceTint(bin, d, f));
-  await go("layout-menu", (d, f) => checkLayoutMenu(bin, d, f));
-  await go("frame-seamless", (d, f) => checkFrameSeamless(bin, d, f));
-  await go("startup-theme", (d, f) => checkStartupTheme(bin, d, f));
-  await go("bookmarks-layout", (d, f) => checkBookmarksLayout(bin, d, f));
-  await go("overlays", (d, f) => checkOverlays(bin, d, f));
-  await go("ctrlb-cycle", (d, f) => checkCtrlBCycle(bin, d, f));
-  await go("icons-only-return", (d, f) => checkIconsOnlyReturn(bin, d, f));
-  await go("compact-topbar", (d, f) => checkCompactTopbar(bin, d, f));
-  await go("sidebar-urlbar", (d, f) => checkSidebarUrlbar(bin, d, f));
-  await go("window-default", (d, f) => checkWindowDefault(bin, d, f));
-  await go("resize-gaps", (d, f) => checkResizeGaps(bin, d, f));
-  await go("rdm-close", (d, f) => checkRdmClose(bin, d, f));
-  await go("newtab-icon-plate", (d, f) => checkNewtabIconPlate(bin, d, f));
-  await go("favicons-auto", (d, f) => checkFaviconsAuto(bin, d, f));
-  await go("popup-hover", (d, f) => checkPopupHover(bin, d, f));
-  await go("sites-theme", (d, f) => checkSitesTheme(bin, d, f));
-  await go("site-panel-http", (d, f) => checkSitePanelHttp(bin, d, f));
-  await go("compact-margins", (d, f) => checkCompactMargins(bin, d, f));
-  await go("split-handles", (d, f) => checkSplitHandles(bin, d, f));
-  await go("split-symmetry", (d, f) => checkSplitSymmetry(bin, d, f));
-  await go("folder-corners", (d, f) => checkFolderCorners(bin, d, f));
-  await go("urlbar-outline", (d, f) => checkUrlbarOutline(bin, d, f));
-  await go("compact-start", (d, f) => checkCompactStart(bin, d, f));
-  await go("reload-place", (d, f) => checkReloadPlace(bin, d, f));
-  await go("icons-motion", (d, f) => checkIconsMotion(bin, d, f));
-  await go(
-    "extensions-unpinned",
-    (d, f) => checkExtensionsUnpinned(bin, d, f),
-  );
-  await go("bookmark-icons", (d, f) => checkBookmarkIcons(bin, d, f));
-  await go("folder-close-keeps", (d, f) => checkFolderCloseKeeps(bin, d, f));
-  await go("folder-selected", (d, f) => checkFolderSelected(bin, d, f));
-  await go("split-layouts", (d, f) => checkSplitLayouts(bin, d, f));
-  await go("labels-after-toggle", (d, f) => checkLabelsAfterToggle(bin, d, f));
-  await go("space-arrow", (d, f) => checkSpaceArrow(bin, d, f));
-  await go("narrow-sidebar", (d, f) => checkNarrowSidebar(bin, d, f));
-  await go("compact-rings", (d, f) => checkCompactRings(bin, d, f));
-  await go("compact-float", (d, f) => checkCompactFloat(bin, d, f));
-  await go("rule-field-gap", (d, f) => checkRuleFieldGap(bin, d, f));
-  await go("rule-hover-status", (d, f) => checkRuleHoverStatus(bin, d, f));
-  await go("rule-motion-settles", (d, f) => checkRuleMotionSettles(bin, d, f));
-  await go("rc13-import-icons", (d, f) => checkRc13ImportIcons(bin, d, f));
-  await go("rc13-field-gaps", (d, f) => checkRc13FieldGaps(bin, d, f));
-  await go("rc13-space-editor", (d, f) => checkRc13SpaceEditor(bin, d, f));
-  await go(
-    "rc13-settings-search",
-    (d, f) => checkRc13SettingsSearch(bin, d, f),
-  );
-  await go("rc13-history-menu", (d, f) => checkRc13HistoryMenu(bin, d, f));
-  await go("rc13-zoom", (d, f) => checkRc13Zoom(bin, d, f));
-  await go("zoom-pan", (d, f) => checkZoomPan(bin, d, f));
-  await go("labels-reveal", (d, f) => checkLabelsReveal(bin, d, f));
-  await go("folder-plate", (d, f) => checkFolderPlate(bin, d, f));
-  await go("folder-band", (d, f) => checkFolderBand(bin, d, f));
-  await go("topbar-push", (d, f) => checkTopbarPush(bin, d, f));
-  await go("icons-peek", (d, f) => checkIconsPeek(bin, d, f));
-  await go("ctrltab-ring", (d, f) => checkCtrlTabRing(bin, d, f));
-  await go("folder-drop", (d, f) => checkFolderDrop(bin, d, f));
-  await go("history-rule", (d, f) => checkHistoryRule(bin, d, f));
-  await go("urlbar-panel", (d, f) => checkUrlbarPanel(bin, d, f));
-  await go("folder-pill", (d, f) => checkFolderPill(bin, d, f));
-  await go("folder-fold", (d, f) => checkFolderFold(bin, d, f));
-  await go("folder-whole", (d, f) => checkFolderWhole(bin, d, f));
-  await go("sidebar-drag", (d, f) => checkSidebarDrag(bin, d, f));
-  await go("narrow-state", (d, f) => checkNarrowState(bin, d, f));
-  await go("sidebar-drag-live", (d, f) => checkSidebarDragLive(bin, d, f));
-  await go("zoom-pan-select", (d, f) => checkZoomPanSelect(bin, d, f));
-  await go("rc17-spacing", (d, f) => checkRc17Spacing(bin, d, f));
-  await go("urlbar-typed", (d, f) => checkUrlbarTyped(bin, d, f));
-  await go("zoom-pill-shown", (d, f) => checkZoomPillShown(bin, d, f));
-  await go("icon-fade", (d, f) => checkIconFade(bin, d, f));
-  await go("rc14-import-icons", (d, f) => checkRc14ImportIcons(bin, d, f));
-  await go("rc14-space-wheel", (d, f) => checkRc14SpaceWheel(bin, d, f));
-  await go(
-    "rc14-settings-column",
-    (d, f) => checkRc14SettingsColumn(bin, d, f),
-  );
-  await go("rc16-tour-close", (d, f) => checkRc16TourClose(bin, d, f));
-  await go("rc16-import-back", (d, f) => checkRc16ImportBack(bin, d, f));
-  await go("rc17-space-picker", (d, f) => checkRc17SpacePicker(bin, d, f));
-  await go("rc17-history-panel", (d, f) => checkRc17HistoryPanel(bin, d, f));
-  await go(
-    "rc17-default-bookmarks",
-    (d, f) => checkRc17DefaultBookmarks(bin, d, f),
-  );
-  await go("rc17-site-panel", (d, f) => checkRc17SitePanel(bin, d, f));
-  await go("rc18-zoom-free", (d, f) => checkRc18ZoomFree(bin, d, f));
-  await go("rc18-star-panel", (d, f) => checkRc18StarPanel(bin, d, f));
-  await go("rc18-fades", (d, f) => checkRc18Fades(bin, d, f));
-  await go(
-    "rc18-default-bookmarks",
-    (d, f) => checkRc18DefaultBookmarks(bin, d, f),
-  );
-  await go("rc18-site-panel", (d, f) => checkRc18SitePanel(bin, d, f));
-  await go("rc19-folder-fold", (d, f) => checkRc19FolderFold(bin, d, f));
-  await go("rc19-site-panel", (d, f) => checkRc19SitePanel(bin, d, f));
-  await go("rc19-private-icon", (d, f) => checkRc19PrivateIcon(bin, d, f));
-  await go("update-popup", (d, f) => checkUpdatePopup(bin, d, f));
-  await go("docs-media", (d, f) => checkDocsMedia(bin, d, f));
-  await go("docs-matrix", (d, f) => checkDocsMatrix(bin, d, f));
-  await go(
-    "prelaunch",
-    (d, f) => checkPrelaunch(bin, Number(arg("--prelaunch-rounds", "4")), d, f),
-  );
-  await go(
-    "network",
-    (d, f) => checkNetwork(bin, Number(arg("--network-seconds", "120")), d, f),
-  );
-  await go("space-colour", (d, f) => checkSpaceColour(bin, d, f));
-  await go("mica", (d, f) => checkMica(bin, d, f));
-  await go("loading-clean", (d, f) => checkLoadingClean(bin, d, f));
-  await go("global-tint", (d, f) => checkGlobalTint(bin, d, f));
-  await go("packs", (d, f) => checkPacks(bin, d, f));
-  await go(
-    "packs-download",
-    (d, f) =>
-      checkPacksDownload(
-        bin,
-        path.resolve(
-          arg("--packs-dir", path.join(ROOT, "_dist", "hune-package", "packs")),
+  const pass = async () => {
+    await go("pages", (d, f) => checkPages(bin, langs, themes, d, f));
+    await go("onboarding", (d, f) => checkOnboarding(bin, d, f));
+    await go("onboarding-fit", (d, f) => checkOnboardingFit(bin, d, f));
+    await go("import-progress", (d, f) => checkImportProgress(bin, d, f));
+    await go("import-favicons", (d, f) => checkImportFavicons(bin, d, f));
+    await go("rc10-import", (d, f) => checkRc10Import(bin, d, f));
+    await go(
+      "import-icons-budget",
+      (d, f) => checkImportIconsBudget(bin, d, f),
+    );
+    await go("import-extensions", (d, f) => checkImportExtensions(bin, d, f));
+    await go("logo-plates", (d, f) => checkLogoPlates(bin, d, f));
+    await go("import-card-ring", (d, f) => checkImportCardRing(bin, d, f));
+    await go("import-names", (d, f) => checkImportNames(bin, d, f));
+    await go("onboarding-rings", (d, f) => checkOnboardingRings(bin, d, f));
+    await go("urlbar-loader", (d, f) => checkUrlbarLoader(bin, d, f));
+    await go("translations-name", (d, f) => checkTranslationsName(bin, d, f));
+    await go("private-favicon", (d, f) => checkPrivateFavicon(bin, d, f));
+    await go("test-page", (d, f) => checkTestPage(bin, d, f));
+    await go("engines-logos", (d, f) => checkEnginesLogos(bin, d, f));
+    await go("engines-brands", (d, f) => checkEnginesBrands(bin, d, f));
+    await go("onboarding-spaces", (d, f) => checkOnboardingSpaces(bin, d, f));
+    await go(
+      "onboarding-language",
+      (d, f) => checkOnboardingLanguage(bin, d, f),
+    );
+    await go("bookmarks", (d, f) => checkBookmarks(bin, d, f));
+    await go("features", (d, f) => checkFeatures(bin, d, f));
+    await go("budget", (d, f) => checkBudget(bin, d, f));
+    await go(
+      "reduce-transparency",
+      (d, f) => checkReduceTransparency(bin, d, f),
+    );
+    await go("sleeping-titles", (d, f) => checkSleepingTitles(bin, d, f));
+    await go("routes", (d, f) => checkRoutes(bin, d, f));
+    await go("selects", (d, f) => checkSelects(bin, d, f));
+    await go("offline", (d, f) => checkOffline(bin, d, f));
+    await go("reminder", (d, f) => checkReminder(bin, d, f));
+    await go("prefs", (d, f) => checkPrefs(bin, d, f));
+    await go("migration", (d, f) => checkMigration(bin, d, f));
+    await go("newtab", (d, f) => checkNewTab(bin, d, f));
+    await go("newtab-url", (d, f) => checkNewTabUrl(bin, d, f));
+    await go("newtab-links", (d, f) => checkNewTabLinks(bin, d, f));
+    await go("newtab-page", (d, f) => checkNewTabPage(bin, d, f));
+    await go(
+      "newtab-background",
+      (d, f) => checkNewTabBackground(bin, d, f),
+    );
+    await go("no-dev-urls", (d, f) => checkNoDevUrls(bin, d, f));
+    await go("adblock-unpinned", (d, f) => checkAdblockUnpinned(bin, d, f));
+    await go("sandbox-dirs", (d, f) => checkSandboxDirs(bin, d, f));
+    await go("pages-glow", (d, f) => checkPagesGlow(bin, d, f));
+    await go("neterror", (d, f) => checkNetError(bin, d, f));
+    await go("ext-empty-card", (d, f) => checkExtensionsEmptyCard(bin, d, f));
+    await go("long-address", (d, f) => checkLongAddress(bin, d, f));
+    await go("urlbar-focus", (d, f) => checkUrlbarFocus(bin, d, f));
+    await go("popup-tint", (d, f) => checkPopupTint(bin, d, f));
+    await go("caption-corner", (d, f) => checkCaptionCorner(bin, d, f));
+    await go("private", (d, f) => checkPrivate(bin, d, f));
+    await go("private-surfaces", (d, f) => checkPrivateSurfaces(bin, d, f));
+    await go("spaces-rc10", (d, f) => checkSpacesRc10(bin, d, f));
+    await go("private-spaces", (d, f) => checkPrivateSpaces(bin, d, f));
+    await go("zoom-pill", (d, f) => checkZoomPill(bin, d, f));
+    await go("shortcuts", (d, f) => checkShortcuts(bin, d, f));
+    await go("compact-key", (d, f) => checkCompactKey(bin, d, f));
+    await go("rtl-chrome", (d, f) => checkRtlChrome(bin, d, f));
+    await go("chrome-align", (d, f) => checkChromeAlign(bin, d, f));
+    await go("sidebar-right", (d, f) => checkSidebarRight(bin, d, f));
+    await go("edge-distance", (d, f) => checkEdgeDistance(bin, d, f));
+    await go("media", (d, f) => checkMedia(bin, d, f));
+    await go("compact-reveal", (d, f) => checkCompactReveal(bin, d, f));
+    await go("icons-only-geometry", (d, f) => checkIconsOnly(bin, d, f));
+    await go("sidebar-resize", (d, f) => checkSidebarResize(bin, d, f));
+    await go("tab-menu-context", (d, f) => checkTabMenuContext(bin, d, f));
+    await go("newtab-row", (d, f) => checkNewTabRow(bin, d, f));
+    await go("space-menu", (d, f) => checkSpaceMenu(bin, d, f));
+    await go("menu-hover", (d, f) => checkMenuHover(bin, d, f));
+    await go("extensions-empty", (d, f) => checkExtensionsEmpty(bin, d, f));
+    await go("folders", (d, f) => checkFolders(bin, d, f));
+    await go("tab-sleep", (d, f) => checkTabSleep(bin, d, f));
+    await go("folders-rc5", (d, f) => checkFoldersRc5(bin, d, f));
+    await go("folder-kept", (d, f) => checkFolderStays(bin, d, f));
+    await go("sidebar-rc6", (d, f) => checkSidebarRc6(bin, d, f));
+    await go("space-editor", (d, f) => checkSpaceEditor(bin, d, f));
+    await go("tabs-rc6", (d, f) => checkTabsRc6(bin, d, f));
+    await go("undo-toast", (d, f) => checkUndoToast(bin, d, f));
+    await go("sleep-icon", (d, f) => checkSleepIcon(bin, d, f));
+    await go("tab-favicons", (d, f) => checkTabFavicons(bin, d, f));
+    await go("launcher-search", (d, f) => checkLauncherSearch(bin, d, f));
+    await go("spaces-locale", (d, f) => checkSpacesLocale(bin, d, f));
+    await go("spaces-switcher", (d, f) => checkSpacesSwitcher(bin, d, f));
+    await go("space-tint", (d, f) => checkSpaceTint(bin, d, f));
+    await go("layout-menu", (d, f) => checkLayoutMenu(bin, d, f));
+    await go("frame-seamless", (d, f) => checkFrameSeamless(bin, d, f));
+    await go("startup-theme", (d, f) => checkStartupTheme(bin, d, f));
+    await go("bookmarks-layout", (d, f) => checkBookmarksLayout(bin, d, f));
+    await go("overlays", (d, f) => checkOverlays(bin, d, f));
+    await go("ctrlb-cycle", (d, f) => checkCtrlBCycle(bin, d, f));
+    await go("icons-only-return", (d, f) => checkIconsOnlyReturn(bin, d, f));
+    await go("compact-topbar", (d, f) => checkCompactTopbar(bin, d, f));
+    await go("sidebar-urlbar", (d, f) => checkSidebarUrlbar(bin, d, f));
+    await go("window-default", (d, f) => checkWindowDefault(bin, d, f));
+    await go("resize-gaps", (d, f) => checkResizeGaps(bin, d, f));
+    await go("rdm-close", (d, f) => checkRdmClose(bin, d, f));
+    await go("newtab-icon-plate", (d, f) => checkNewtabIconPlate(bin, d, f));
+    await go("favicons-auto", (d, f) => checkFaviconsAuto(bin, d, f));
+    await go("popup-hover", (d, f) => checkPopupHover(bin, d, f));
+    await go("sites-theme", (d, f) => checkSitesTheme(bin, d, f));
+    await go("site-panel-http", (d, f) => checkSitePanelHttp(bin, d, f));
+    await go("compact-margins", (d, f) => checkCompactMargins(bin, d, f));
+    await go("split-handles", (d, f) => checkSplitHandles(bin, d, f));
+    await go("split-symmetry", (d, f) => checkSplitSymmetry(bin, d, f));
+    await go("folder-corners", (d, f) => checkFolderCorners(bin, d, f));
+    await go("urlbar-outline", (d, f) => checkUrlbarOutline(bin, d, f));
+    await go("compact-start", (d, f) => checkCompactStart(bin, d, f));
+    await go("reload-place", (d, f) => checkReloadPlace(bin, d, f));
+    await go("icons-motion", (d, f) => checkIconsMotion(bin, d, f));
+    await go(
+      "extensions-unpinned",
+      (d, f) => checkExtensionsUnpinned(bin, d, f),
+    );
+    await go("bookmark-icons", (d, f) => checkBookmarkIcons(bin, d, f));
+    await go("folder-close-keeps", (d, f) => checkFolderCloseKeeps(bin, d, f));
+    await go("folder-selected", (d, f) => checkFolderSelected(bin, d, f));
+    await go("split-layouts", (d, f) => checkSplitLayouts(bin, d, f));
+    await go(
+      "labels-after-toggle",
+      (d, f) => checkLabelsAfterToggle(bin, d, f),
+    );
+    await go("space-arrow", (d, f) => checkSpaceArrow(bin, d, f));
+    await go("narrow-sidebar", (d, f) => checkNarrowSidebar(bin, d, f));
+    await go("compact-rings", (d, f) => checkCompactRings(bin, d, f));
+    await go("compact-float", (d, f) => checkCompactFloat(bin, d, f));
+    await go("rule-field-gap", (d, f) => checkRuleFieldGap(bin, d, f));
+    await go("rule-hover-status", (d, f) => checkRuleHoverStatus(bin, d, f));
+    await go(
+      "rule-motion-settles",
+      (d, f) => checkRuleMotionSettles(bin, d, f),
+    );
+    await go("rc13-import-icons", (d, f) => checkRc13ImportIcons(bin, d, f));
+    await go("rc13-field-gaps", (d, f) => checkRc13FieldGaps(bin, d, f));
+    await go("rc13-space-editor", (d, f) => checkRc13SpaceEditor(bin, d, f));
+    await go(
+      "rc13-settings-search",
+      (d, f) => checkRc13SettingsSearch(bin, d, f),
+    );
+    await go("rc13-history-menu", (d, f) => checkRc13HistoryMenu(bin, d, f));
+    await go("rc13-zoom", (d, f) => checkRc13Zoom(bin, d, f));
+    await go("zoom-pan", (d, f) => checkZoomPan(bin, d, f));
+    await go("labels-reveal", (d, f) => checkLabelsReveal(bin, d, f));
+    await go("folder-plate", (d, f) => checkFolderPlate(bin, d, f));
+    await go("folder-band", (d, f) => checkFolderBand(bin, d, f));
+    await go("topbar-push", (d, f) => checkTopbarPush(bin, d, f));
+    await go("icons-peek", (d, f) => checkIconsPeek(bin, d, f));
+    await go("ctrltab-ring", (d, f) => checkCtrlTabRing(bin, d, f));
+    await go("folder-drop", (d, f) => checkFolderDrop(bin, d, f));
+    await go("history-rule", (d, f) => checkHistoryRule(bin, d, f));
+    await go("urlbar-panel", (d, f) => checkUrlbarPanel(bin, d, f));
+    await go("folder-pill", (d, f) => checkFolderPill(bin, d, f));
+    await go("folder-fold", (d, f) => checkFolderFold(bin, d, f));
+    await go("folder-whole", (d, f) => checkFolderWhole(bin, d, f));
+    await go("sidebar-drag", (d, f) => checkSidebarDrag(bin, d, f));
+    await go("narrow-state", (d, f) => checkNarrowState(bin, d, f));
+    await go("sidebar-drag-live", (d, f) => checkSidebarDragLive(bin, d, f));
+    await go("zoom-pan-select", (d, f) => checkZoomPanSelect(bin, d, f));
+    await go("rc17-spacing", (d, f) => checkRc17Spacing(bin, d, f));
+    await go("urlbar-typed", (d, f) => checkUrlbarTyped(bin, d, f));
+    await go("zoom-pill-shown", (d, f) => checkZoomPillShown(bin, d, f));
+    await go("icon-fade", (d, f) => checkIconFade(bin, d, f));
+    await go("rc14-import-icons", (d, f) => checkRc14ImportIcons(bin, d, f));
+    await go("rc14-space-wheel", (d, f) => checkRc14SpaceWheel(bin, d, f));
+    await go(
+      "rc14-settings-column",
+      (d, f) => checkRc14SettingsColumn(bin, d, f),
+    );
+    await go("rc16-tour-close", (d, f) => checkRc16TourClose(bin, d, f));
+    await go("rc16-import-back", (d, f) => checkRc16ImportBack(bin, d, f));
+    await go("rc17-space-picker", (d, f) => checkRc17SpacePicker(bin, d, f));
+    await go("rc17-history-panel", (d, f) => checkRc17HistoryPanel(bin, d, f));
+    await go(
+      "rc17-default-bookmarks",
+      (d, f) => checkRc17DefaultBookmarks(bin, d, f),
+    );
+    await go("rc17-site-panel", (d, f) => checkRc17SitePanel(bin, d, f));
+    await go("rc18-zoom-free", (d, f) => checkRc18ZoomFree(bin, d, f));
+    await go("rc18-star-panel", (d, f) => checkRc18StarPanel(bin, d, f));
+    await go("rc18-fades", (d, f) => checkRc18Fades(bin, d, f));
+    await go(
+      "rc18-default-bookmarks",
+      (d, f) => checkRc18DefaultBookmarks(bin, d, f),
+    );
+    await go("rc18-site-panel", (d, f) => checkRc18SitePanel(bin, d, f));
+    await go("rc19-folder-fold", (d, f) => checkRc19FolderFold(bin, d, f));
+    await go("rc19-site-panel", (d, f) => checkRc19SitePanel(bin, d, f));
+    await go("rc19-private-icon", (d, f) => checkRc19PrivateIcon(bin, d, f));
+    await go("update-popup", (d, f) => checkUpdatePopup(bin, d, f));
+    await go("docs-media", (d, f) => checkDocsMedia(bin, d, f));
+    await go("docs-matrix", (d, f) => checkDocsMatrix(bin, d, f));
+    await go(
+      "prelaunch",
+      (d, f) =>
+        checkPrelaunch(bin, Number(arg("--prelaunch-rounds", "4")), d, f),
+    );
+    await go(
+      "network",
+      (d, f) =>
+        checkNetwork(bin, Number(arg("--network-seconds", "120")), d, f),
+    );
+    await go("space-colour", (d, f) => checkSpaceColour(bin, d, f));
+    await go("mica", (d, f) => checkMica(bin, d, f));
+    await go("loading-clean", (d, f) => checkLoadingClean(bin, d, f));
+    await go("global-tint", (d, f) => checkGlobalTint(bin, d, f));
+    await go("packs", (d, f) => checkPacks(bin, d, f));
+    await go(
+      "packs-download",
+      (d, f) =>
+        checkPacksDownload(
+          bin,
+          path.resolve(
+            arg(
+              "--packs-dir",
+              path.join(ROOT, "_dist", "hune-package", "packs"),
+            ),
+          ),
+          d,
+          f,
         ),
-        d,
-        f,
-      ),
-  );
+    );
+    await go("session-smoke", (d, f) => checkSessionSmoke(bin, d, f));
+  };
+  for (let k = 1; k <= times; k++) {
+    runTag = times > 1 ? `${tag || "run"}.${k}` : tag;
+    await pass();
+  }
   // A failed check runs once more, alone, after every other one: passing
   // then, it is recorded as flaky (green, first failure kept); failing
   // again, it stays red. --no-retry keeps the first result.
   const retry = !Deno.args.includes("--no-retry");
-  for (const [name, fn, first] of toRetry) {
+  for (const [name, fn, first, t] of toRetry) {
     if (!retry) {
       failed++;
       continue;
     }
     console.log(`[qa] ${name} failed: run again alone`);
+    setResultTag(t);
     const r = await runCheck(name, fn, first);
     if (!r.ok && !r.skipped) failed++;
   }
   // One result file per shard: the merged artifact holds every shard's.
+  setResultTag(tag);
   const guard = await runCheck(
     shard ? `real-folders-${shard.split("/")[0]}` : "real-folders",
     (d, f) => checkRealFolders(realGuard, d, f),

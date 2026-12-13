@@ -7,7 +7,9 @@
 //
 //   deno run -A hune/qa-presets.ts list [--preset ui] [--only a,b]
 //   deno run -A hune/qa-presets.ts plan [--preset ui] [--only a,b] [--max 8]
-//       prints {"only":"a,b,...","shards":[0,1,...]} for the workflow
+//                                       [--repeat n]
+//       prints {"only":"a,b,...","shards":[0,1,...],"repeat":1} for the
+//       workflow; --repeat n: n copies of the chosen checks (a flake measure)
 //
 // A preset is a set of name patterns, so a check added later with a
 // matching name joins it by itself. `--only` and `--preset` together run
@@ -191,6 +193,13 @@ export const ALL_CHECKS = [
 ];
 
 /**
+ * Checks that run only when named (qa.ts): the optional packs, and the
+ * session smoke test (every Windows run has its own session smoke step; as a
+ * check it can be repeated to measure a flake, ci-rules.md).
+ */
+export const NAMED_ONLY = ["packs", "packs-download", "session-smoke"];
+
+/**
  * Presets of a fast run, by area. Name patterns, so new checks join their
  * area by name. `smoke` is a short sanity pass of the main surfaces.
  */
@@ -312,6 +321,27 @@ export function shardOf(
   return shardChecks(checks, weights, k, n);
 }
 
+/**
+ * The QA matrix: shards balanced by weight; with repeat > 1 (measuring a
+ * flake), that many copies, each running every chosen check.
+ */
+export function plan(
+  checks: string[],
+  max: number,
+  repeat = 1,
+  weights = loadWeights(),
+): { only: string; shards: number[]; repeat: number } {
+  if (!Number.isInteger(repeat) || repeat < 1 || repeat > max) {
+    throw new Error(`repeat must be 1 to ${max}, not ${repeat}`);
+  }
+  const n = repeat > 1 ? repeat : shardCount(checks, weights, max);
+  return {
+    only: checks.join(","),
+    shards: Array.from({ length: n }, (_, i) => i),
+    repeat,
+  };
+}
+
 function flag(args: string[], name: string, fallback = ""): string {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] ?? fallback : fallback;
@@ -323,24 +353,19 @@ if (import.meta.main) {
     flag(rest, "--only"),
     flag(rest, "--preset"),
     ALL_CHECKS,
-    // Checks run only when named (qa.ts): packs, packs-download.
-    ["packs", "packs-download"],
+    NAMED_ONLY,
   );
   if (cmd === "list") {
     console.log(checks.join("\n"));
   } else if (cmd === "plan") {
-    const n = shardCount(
+    console.log(JSON.stringify(plan(
       checks,
-      loadWeights(),
       Number(flag(rest, "--max", "8")),
-    );
-    console.log(JSON.stringify({
-      only: checks.join(","),
-      shards: Array.from({ length: n }, (_, i) => i),
-    }));
+      Number(flag(rest, "--repeat", "1")),
+    )));
   } else {
     console.error(
-      "usage: qa-presets.ts list|plan [--preset <names>] [--only <checks>] [--max <n>]",
+      "usage: qa-presets.ts list|plan [--preset <names>] [--only <checks>] [--max <n>] [--repeat <n>]",
     );
     Deno.exit(2);
   }

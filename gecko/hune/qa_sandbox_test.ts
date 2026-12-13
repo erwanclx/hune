@@ -179,6 +179,9 @@ const NOT_A_BROWSER: Record<string, Record<string, string>> = {
     '"git"': "lists the changed files (--fast)",
   },
   "compare.ts": { '"powershell"': "reads a file version" },
+  "flaky-ledger.ts": {
+    '"gh"': "reads the CI artifacts, opens the issues of flaky checks",
+  },
   "installer.ts": { "iscc": "Inno Setup compiler" },
   "measure.ts": { '"powershell"': "reads a file version, takes a screenshot" },
   "migrate-profile.ts": {
@@ -215,6 +218,10 @@ const NOT_A_BROWSER: Record<string, Record<string, string>> = {
     '"tasklist"': "looks for the user's running browsers",
     '"ps"': "same",
     "exe": "launchHune itself",
+  },
+  "qa-session.ts": {
+    "Deno.execPath()":
+      "runs session-smoke.ts, which starts Hune through launchHune",
   },
   "qa-system.ts": { "Deno.execPath()": "runs prefcheck.ts" },
   "qa-update.ts": {

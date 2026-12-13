@@ -24,13 +24,10 @@ on:
         description: "Rounds per browser"
         type: string
         default: "5"
-  # A workflow that is not on the default branch cannot be dispatched: this
-  # lets a bench-* branch run it once by pushing a change to it.
-  push:
-    branches: ["bench-*"]
-    paths:
-      - .github/workflows/hune-bench.yml
-      - gecko/hune/bench-browsers*.ts
+
+# Deno's cache folder, out of the checkout (saved by green jobs only).
+env:
+  DENO_DIR: ${{ github.workspace }}/../deno-dir
 
 permissions:
   contents: read
@@ -72,8 +69,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-          cache: true
-          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
 
       - name: Install dependencies
         run: deno install
@@ -174,3 +178,11 @@ jobs:
           name: hune-bench-${{ matrix.start }}
           path: gecko/_dist/bench/
           if-no-files-found: warn
+
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}

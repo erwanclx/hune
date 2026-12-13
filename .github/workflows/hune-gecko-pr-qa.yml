@@ -3,7 +3,8 @@
 #   qa:full    every QA check and the visual bench (about 17 minutes)
 #   qa:smoke   the smoke preset, no visual bench (about 13 minutes)
 #
-# Only people who can label (maintainers) start it. The pass builds the
+# Only people who can label (maintainers) start it, and only on a pull
+# request marked ready (a draft is skipped). The pass builds the
 # pull request's merge commit, never signs or publishes anything, and runs
 # with a read-only token (hune-gecko-test.yml). Remove and add the label
 # again to run it on new commits.
@@ -20,13 +21,13 @@ permissions:
 
 jobs:
   full:
-    if: ${{ github.event.label.name == 'qa:full' }}
+    if: ${{ github.event.label.name == 'qa:full' && !github.event.pull_request.draft }}
     uses: ./.github/workflows/hune-gecko-test.yml
     with:
       visual: true
 
   smoke:
-    if: ${{ github.event.label.name == 'qa:smoke' }}
+    if: ${{ github.event.label.name == 'qa:smoke' && !github.event.pull_request.draft }}
     uses: ./.github/workflows/hune-gecko-test.yml
     with:
       visual: false
