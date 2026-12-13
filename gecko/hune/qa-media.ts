@@ -30,14 +30,14 @@ import {
 
 type M = Session["m"];
 
-const QUIET = {
+export const QUIET = {
   "browser.aboutwelcome.enabled": false,
   "hune.onboarding.done": true,
   "hune.onboarding.shown": true,
   "ui.key.menuAccessKeyFocuses": false,
 };
 
-const DIR = path.join(OUT, "shots", "docs-media");
+export const DIR = path.join(OUT, "shots", "docs-media");
 
 const PALETTE = ["#d9733b", "#6d7f4a", "#4a6a99", "#b45a72", "#8a6a3c"];
 
@@ -98,7 +98,7 @@ const PAGES: Array<
   },
 ];
 
-function handler(): Deno.ServeHandler {
+export function handler(): Deno.ServeHandler {
   return (req) => {
     const u = new URL(req.url);
     const icon = u.pathname.match(/^\/icon-(\d)\.svg$/);
@@ -120,14 +120,14 @@ function handler(): Deno.ServeHandler {
   };
 }
 
-function serve(): Deno.HttpServer {
+export function serve(): Deno.HttpServer {
   return Deno.serve(
     { hostname: "127.0.0.1", port: 0, onListen() {} },
     handler(),
   );
 }
 
-async function chrome<T>(m: M, script: string, args: unknown[] = []) {
+export async function chrome<T>(m: M, script: string, args: unknown[] = []) {
   await m.setContext("chrome");
   return await m.executeScript(script, args) as T;
 }

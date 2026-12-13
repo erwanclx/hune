@@ -71,6 +71,19 @@ const STEPS: [string, string[]][] = [
   ["release workflow tests", ["test", "-A", "hune/release_workflow_test.ts"]],
   ["workflow tests", ["test", "-A", "hune/workflows_test.ts"]],
   ["flaky ledger tests", ["test", "-A", "hune/flaky-ledger_test.ts"]],
+  ["finishing tests", ["test", "-A", "hune/finitions_test.ts"]],
+  ["fluent text tests", ["test", "-A", "hune/fluent_text_test.ts"]],
+  ["key name tests", ["test", "-A", "hune/key_names_test.ts"]],
+  ["settings coverage tests", [
+    "test",
+    "-A",
+    "hune/settings_coverage_test.ts",
+  ]],
+  ["shortcut page data tests", [
+    "test",
+    "-A",
+    "hune/shortcut_page_data_test.ts",
+  ]],
   ["release notes tests", ["test", "-A", "hune/notes_test.ts"]],
   ["upstream tests", ["test", "-A", "hune/upstream_test.ts"]],
   ["language tests", ["test", "-A", "hune/locales_test.ts"]],
@@ -100,6 +113,7 @@ const STEPS: [string, string[]][] = [
     "hune/devurls_test.ts",
   ]],
   ["autotest tests", ["test", "-A", "hune/autotest_test.ts"]],
+  ["code map tests", ["test", "-A", "hune/codemap_test.ts"]],
   ["browser bench tests", ["test", "-A", "hune/bench-browsers_test.ts"]],
   ["visual tests", [
     "test",

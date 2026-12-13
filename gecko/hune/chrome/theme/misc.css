@@ -342,6 +342,17 @@
   margin-inline: 0 !important;
 }
 
+/* Since the 162 runtime, two panes side by side keep the engine's own
+   splitter; it was 6 px wide. */
+:root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels > .split-view-splitter {
+  width: var(--hune-gap) !important;
+  min-width: var(--hune-gap) !important;
+  max-width: var(--hune-gap) !important;
+  margin-inline: 0 !important;
+  padding-inline: 0 !important;
+  border-inline-width: 0 !important;
+}
+
 :root[hune-theme] #tabbrowser-tabbox #tabbrowser-tabpanels:is([splitview], [data-floorp-split]) > .floorp-split-handle[data-orientation="vertical"] {
   height: var(--hune-gap) !important;
   margin-block: 0 !important;

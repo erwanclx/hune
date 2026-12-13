@@ -1,0 +1,125 @@
+# The release job's update test, N-1 to N, by hand and with diagnostics
+# (gecko/hune/update-smoke.ts --diag): the published release `previous`
+# updates itself to the release build of run `n_run` (its artifacts
+# hune-updates and manifest-body). Outside the environment "release" there
+# is no release key, so both builds get a throwaway key and the tree is
+# signed with it (gecko/hune/ci/update-real-prep.ts); runtimes and every
+# other file stay as built. Runs the test as the release does, then with
+# --diag and --next (the updated Hune must find a later release).
+#
+#   gh workflow run update-real.yml --ref <branch> [-f n_run=<run id>] [-f previous=v1.0.0]
+
+name: "Hune Gecko: real update test"
+
+on:
+  workflow_dispatch:
+    inputs:
+      n_run:
+        description: "Release run whose build is N (artifacts hune-updates, manifest-body)"
+        type: string
+        default: "49055579586"
+      previous:
+        description: "Published release that is N-1"
+        type: string
+        default: "v1.0.0"
+
+permissions: {}
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: gecko
+    steps:
+      - name: Keep line endings as committed
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: gecko
+          persist-credentials: false
+
+      - name: Keep the runner's own Firefox out of the real browser folders
+        continue-on-error: true
+        shell: pwsh
+        run: ./hune/ci/runner-folders.ps1 -Prepare
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.x
+
+      - name: N (release build) and N-1 (published release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N_RUN: ${{ inputs.n_run || '49055579586' }}
+          PREVIOUS: ${{ inputs.previous || 'v1.0.0' }}
+        run: |
+          gh run download "$N_RUN" --repo "$GITHUB_REPOSITORY" -n hune-updates -D "$RUNNER_TEMP/n"
+          gh run download "$N_RUN" --repo "$GITHUB_REPOSITORY" -n manifest-body -D "$RUNNER_TEMP/body"
+          mkdir -p "$RUNNER_TEMP/previous"
+          gh release download "$PREVIOUS" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*-windows-x86_64-portable.zip' --dir "$RUNNER_TEMP/previous"
+          ls -la "$RUNNER_TEMP/n" "$RUNNER_TEMP/previous"
+
+      - name: Unpack N-1
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem "$env:RUNNER_TEMP/previous/*.zip" | Select-Object -First 1
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/n1" | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf $zip.FullName -C "$env:RUNNER_TEMP/n1"
+          if (-not (Test-Path "$env:RUNNER_TEMP/n1/Hune/hune.exe")) { exit 1 }
+
+      - name: Throwaway key, signed tree
+        run: |
+          zip="$(ls "$RUNNER_TEMP"/n/*-windows-x86_64-portable.zip | head -1)"
+          deno run -A hune/ci/update-real-prep.ts --old "$(cygpath -w "$RUNNER_TEMP/n1/Hune")" \
+            --zip "$(cygpath -w "$zip")" --body "$(cygpath -w "$RUNNER_TEMP/body/body.json")" \
+            --out "$(cygpath -w "$RUNNER_TEMP/tree")" --next "$(cygpath -w "$RUNNER_TEMP/next.json")"
+          echo "VERSION=$(jq -r .version "$RUNNER_TEMP/body/body.json" | tr -d '\r')" >> "$GITHUB_ENV"
+
+      # Exactly the release job's command.
+      - name: Update test N-1 to N (as the release runs it)
+        id: plain
+        continue-on-error: true
+        run: |
+          deno run -A hune/update-smoke.ts --old "$(cygpath -w "$RUNNER_TEMP/n1/Hune")" \
+            --tree "$(cygpath -w "$RUNNER_TEMP/tree")" --version "$VERSION" --work "$(cygpath -w "$RUNNER_TEMP/u")"
+
+      - name: Keep the plain result
+        if: ${{ always() }}
+        run: mkdir -p _dist/update-real && cp _dist/hune-update-smoke/result.json _dist/update-real/plain.json || true
+
+      - name: Update test N-1 to N, diagnostics and the next release
+        id: diag
+        continue-on-error: true
+        run: |
+          deno run -A hune/update-smoke.ts --old "$(cygpath -w "$RUNNER_TEMP/n1/Hune")" \
+            --tree "$(cygpath -w "$RUNNER_TEMP/tree")" --version "$VERSION" --work "$(cygpath -w "$RUNNER_TEMP/u2")" \
+            --diag --next "$(cygpath -w "$RUNNER_TEMP/next.json")"
+
+      - name: Keep the diag result
+        if: ${{ always() }}
+        run: cp _dist/hune-update-smoke/result.json _dist/update-real/diag.json || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: update-real
+          path: gecko/_dist/update-real
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Both passed
+        env:
+          PLAIN: ${{ steps.plain.outcome }}
+          DIAG: ${{ steps.diag.outcome }}
+        run: |
+          echo "plain: $PLAIN, diag: $DIAG"
+          test "$PLAIN" = success && test "$DIAG" = success

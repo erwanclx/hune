@@ -210,6 +210,11 @@ const NOT_A_BROWSER: Record<string, Record<string, string>> = {
     '"powershell"':
       "moves and clicks the cursor, turns the wheel with Ctrl (user32), CI runner only",
   },
+  "qa-video.ts": {
+    '"where"': "finds ffmpeg",
+    '"choco"': "installs ffmpeg on the CI runner when it is missing",
+    ffmpeg: "records the CI runner's screen (gdigrab), never a browser",
+  },
   "qa-rc19.ts": {
     '"powershell"':
       "reads the icons Windows holds for Hune's windows (user32), CI runner only",
@@ -234,6 +239,11 @@ const NOT_A_BROWSER: Record<string, Record<string, string>> = {
   },
   "qa-sidebar.ts": { '"powershell"': "moves the cursor (CI runner only)" },
   "qa.ts": { "cmd[0]": "`qa.ts step`: CI steps that are not browsers" },
+  "codemap.ts": { '"gh"': "lists open issues for the code map" },
+  "codemap-health.ts": {
+    '"gh"': "lists open issues for the code map",
+    '"git"': "reads which commits changed the files of TOUCHED.md",
+  },
   "release-cut.ts": { "cmd": "git, gh and deno (`deno task release`)" },
   "release-upload.ts": { '"aws"': "uploads to the R2 bucket" },
   "residue.ts": { "unpacker()": "tar or unzip, opens omni.ja to count names" },

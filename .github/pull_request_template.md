@@ -38,6 +38,12 @@ CI rules (`gecko/docs/ci-rules.md`):
 - [ ] No profile data, secrets or real browser files committed
 - [ ] No upstream product name visible in the interface
 - [ ] Files touched in the base tree listed in `gecko/hune/TOUCHED.md`
+- [ ] Fixes #N, with the check that failed before and passes now; the issue
+      is closed only with that evidence
+- [ ] Code map: `deno task map` rerun and the notes of the changed files
+      read; if the structure changed (new file, import, pref or QA check),
+      the issue's "Code map" section updated
+- [ ] No screenshot or quote with personal data (emails, names, accounts)
 - [ ] Commit subjects read as release notes (`area: what changes`): they
       become the CHANGELOG.md section of the next release
 

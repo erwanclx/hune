@@ -3046,6 +3046,39 @@ Local: `check.ts`, `deno task test:host`, `strings.ts --check` green. Next CI de
   session before judging. `docs/release-v1.md` written, not run.
 - Not run here: no browser and no CI (a video call was on the PC).
 
+## 2026-12-09, Floorp v12.21.5 and Firefox 162.0 (branch `upstream-162`)
+
+- **Upstream watch failure** (run 48294293658): `upstream.ts update
+  v12.21.5 --write` worked (exit 1, conflicts listed) and the branch
+  `upstream/floorp-v12.21.5` was pushed; `gh pr create` then failed with
+  "GitHub Actions is not permitted to create or approve pull requests": the
+  repository setting is off and `HUNE_BOT_TOKEN` is not set. The next run
+  would have seen the branch and stopped quietly, so no pull request ever.
+  The bump job now opens the pull request for a branch pushed without one,
+  and its error names the two fixes.
+- **The 822 deletions are Floorp's**: v12.21.5 has no `docs/qa/` (612 QA
+  logs) and no FDH tooling (`tools/fdh*.ts`, `tools/src/fdh_*`,
+  `tools/qa3/`, `tools/integration/`, its workflows); checked in the
+  v12.21.5 clone. Re-running the update here gives the bot's commit byte for
+  byte.
+- **Conflicts** (20): the hub actors and the moved design notes stay deleted
+  (TOUCHED.md); `tools/src/fdh_trusted_review_workflow.test.ts` deleted with
+  the workflows it read; `css.ts`, `NoranekoStartup.sys.mts`,
+  `OSFrontEndManager.sys.mts` keep Hune's code (upstream only reworded a
+  comment); `Experiments.sys.mts` keeps both early returns; `TopSiteTile.tsx`
+  keeps the local favicon (Floorp's new switch for its Google fallback
+  removed); `deno.json` drops the FDH packages; `deno.lock` is Floorp's,
+  then `deno install`.
+- `strings.ts`: 2 strings renamed. `rename.ts --check`:
+  `floorp.privateContainer.userContextId` (a string a host test looks for
+  in a runtime patch) added to `kept`.
+- `hune/check.ts`: all checks passed. `deno task test:host`: 563 passed,
+  0 failed.
+- Windows CI run 48297900155 stopped in `package.ts`: "language packs are
+  for Firefox 161.0, runtime is 162.0". `hune/langpacks.lock.json` moved to
+  Mozilla's 162.0 language packs (11 files downloaded, each sha256 equal to
+  `SHA256SUMS`, win64 and linux-x86_64 sums equal). The 33 Floorp runtime
+  patches applied on daily-1220.
 
 ## 2026-12-09 to 2026-12-10, RC12 and the RC13 plan
 
@@ -3411,3 +3444,36 @@ while it happens. Decisions in `docs/auto-update.md`.
 ## 2026-12-12 20:36 — release: 1.0.0
 
 - `deno task release`: hune/version.json 1.0.0, CHANGELOG.md, tag `v1.0.0` (first rollout 100 %).
+
+## 2026-12-13, Floorp v12.21.5 and Firefox 162.0 on `main` (branch `ff162-main`, for 1.0.1)
+
+- **Merge**: `origin/main` (1.0.0, f0949910) merged into the upgrade of
+  `upstream-162` (b5ab0a43). That branch was cut from the old `gecko`
+  history, rewritten on 2026-12-12; its RC11 commit 798b37b has the same
+  tree as main's c0e61324, so the merge used c0e61324 as its base (a
+  temporary `git replace --graft`, removed after the commit). Only the
+  three upgrade commits met RC12 to RC19, the update card and the release
+  tooling; one conflict, this journal (both entries kept). Protected paths
+  (`.private`, `docs/research`, `docs/plans`) equal `main`'s.
+- Runtime lock: Floorp-Runtime daily-1220, Firefox 162.0; the Windows
+  artifact's sha256 (55aae3fa...) equals GitHub's digest of the release
+  asset. Language packs 162.0. Every `[hune] runtime fix` applied on the
+  162 runtime (package log), none skipped.
+- Local: `strings.ts --check` and `rename.ts --check` clean,
+  `hune/check.ts` all passed, `deno task test:host` 563 passed.
+  (`release_workflow_test.ts` fails when `check.ts` runs from PowerShell:
+  its `bash` is not Git's; green from Git Bash.)
+- CI: portable 49042192204 green (session smoke included). Full QA
+  49042189670: 196 checks, red split-symmetry (4 modes, gap 6 px, not 8)
+  and urlbar-typed (known flake). **Firefox 162 difference**: Floorp
+  12.21.5 keeps the engine's own `.split-view-splitter` for two panes side
+  by side (`data-floorp-native-splitter`) instead of its handle; it was
+  6 px wide. `misc.css` gives it Hune's gap. The first try named the
+  attribute and stopped `package.ts` on the residue ratchet (text 3339 >
+  3336); the rule now matches the splitter without it (49045323313:
+  split-symmetry and urlbar-typed green).
+- Nothing else changed for 1.0.1. Notes: `docs/notes-1.0.1.md`.
+
+## 2026-12-13 01:16 — release: 1.0.1
+
+- `deno task release`: hune/version.json 1.0.1, CHANGELOG.md, tag `v1.0.1` (first rollout 100 %).

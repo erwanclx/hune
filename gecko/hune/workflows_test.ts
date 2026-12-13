@@ -377,3 +377,13 @@ Deno.test("workflows: checks run on every push, heavy runs cancel superseded one
     assert(c?.group && c["cancel-in-progress"] === true, file);
   }
 });
+
+Deno.test("check.ts runs every unit test file of hune/", () => {
+  const check = Deno.readTextFileSync(new URL("./check.ts", import.meta.url));
+  const orphans = [...Deno.readDirSync(new URL("./", import.meta.url))]
+    .map((e) => e.name)
+    .filter((n) => n.endsWith("_test.ts"))
+    .filter((n) => !check.includes(`"hune/${n}"`))
+    .sort();
+  assertEquals(orphans, [], "add them to the steps of hune/check.ts");
+});

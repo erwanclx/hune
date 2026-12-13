@@ -1,0 +1,82 @@
+name: Task
+description: A bug, a change or a piece of work, with the code it touches
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue per problem. Run `deno task map` (in `gecko/`) and read the
+        notes of the files involved in `.mission/map/` (`gecko/docs/codemap.md`).
+        Screenshots with personal data (emails, names, accounts) are never
+        attached or quoted: describe them instead.
+        Add the matching `area:*` label and the milestone (v1.0.x for fixes
+        of the current release, v1.1 for the next one).
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is wrong or missing, and where it was found (version, screenshot path).
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      description: The area of the code (it matches an `area:*` label).
+      options:
+        - sidebar and tabs
+        - compact mode
+        - folders
+        - spaces
+        - zoom
+        - address bar
+        - site panel and privacy
+        - menus and shortcuts
+        - update
+        - import
+        - onboarding
+        - settings and Hune pages
+        - theme and tokens
+        - prefs
+        - performance
+        - languages
+        - QA
+        - release and CI
+        - packaging and branding
+        - site
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files and dependencies
+      description: Paths checked against `main` (`git ls-files`); what depends on them (the "Used by" of their code map note). Write "to confirm" when unsure.
+      placeholder: |
+        - gecko/hune/chrome/modules/HuneUpdate.sys.mjs (used by hune.manifest, settings.js)
+        - code map: .mission/map/files/gecko-hune-chrome-modules-HuneUpdate.sys.mjs.md
+    validations:
+      required: true
+  - type: textarea
+    id: touches
+    attributes:
+      label: What else it touches
+      description: Other features, prefs, QA checks (`hune/qa.ts --only <check>`), tests (`hune/check.ts` step).
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce or check on CI
+      description: Steps on a fresh profile, or the check, test or workflow that shows it.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance
+      description: A check that fails before the fix and passes after it. The issue is closed only with that evidence (commit, release or check).
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Related issues (#N), decisions, links.
