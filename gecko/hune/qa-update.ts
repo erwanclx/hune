@@ -126,7 +126,7 @@ const TAR = path.join(
 );
 
 /** The copy's version and release key, where Hune reads them. */
-function setBuild(root: string, version: string, key: string): void {
+export function setBuild(root: string, version: string, key: string): void {
   const edit = (file: string) => {
     const text = Deno.readTextFileSync(file);
     const next = text

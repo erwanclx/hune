@@ -475,7 +475,8 @@ release when, since the previous release (`notes.ts securityReasons`):
    release's portable zip, unpacked, updates itself to this one from a
    local copy of the update server (`hune/update-smoke.ts`: manifest,
    signature, download or changed files, restart, folder swapped, no
-   leftover, "update installed"); not for the first release. It adds the
+   leftover, "update installed", and the new Hune asks for the manifest
+   again and finds itself up to date); not for the first release. It adds the
    manifest to the draft, copies to the R2 bucket (`hune/release-upload.ts`)
    `packs/` (light builds), `updates/files/`, the list and the zip, the
    installer, zip, list and `SHA256SUMS` under `releases/<version>/`,
