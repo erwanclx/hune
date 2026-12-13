@@ -20,7 +20,7 @@ to be your main browser.
   </picture>
 </p>
 
-<p align="center"><sub>The real browser, day and night (captures from the Windows test run).</sub></p>
+<p align="center"><sub>The real browser, day and night, from the project's Windows test run.</sub></p>
 
 ## Status
 
@@ -42,41 +42,27 @@ downloaded.
 
 ## What it looks like
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/welcome-night.webp">
-    <img src="docs/media/welcome-day.webp" alt="The welcome tour: choose day, night or the system theme" width="860">
-  </picture>
-</p>
+<p align="center"><img src="docs/media/tour.gif" alt="A day of browsing: sites opening in new tabs, two of them dragged into a folder that folds and unfolds, then a switch to another space" width="860"></p>
 
-The welcome tour picks the theme and language, imports from another browser,
-chooses a search engine, offers uBlock Origin and sets up the first spaces.
+**A day of tabs.** Tabs run down the side. Group them in a folder, fold it and its tabs sleep, switch space.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/space-editor-night.webp">
-    <img src="docs/media/space-editor-day.webp" alt="The space editor: a name, an icon, a colour and a gradient" width="860">
-  </picture>
-</p>
+<p align="center"><img src="docs/media/spaces.gif" alt="The space card: five colours picked in turn, then saved, and the sidebar and window frame take the colour" width="860"></p>
 
-Each space has a name, an icon, a colour (or a gradient) and a glow. The
-sidebar and the page frame take its colour.
+**Spaces and colour.** Each space has its own icon and colour; the sidebar and the window frame follow it.
 
-<p align="center"><img src="docs/media/spaces.gif" alt="Switching from the Personal space to the Work space: the sidebar and the page frame change colour" width="860"><br><sub><b>Spaces.</b> Each space has its own colour, tabs and, if you want, cookies.</sub></p>
+<p align="center"><img src="docs/media/compact.gif" alt="The tab list folding to icons only, then the whole interface hiding, then coming back" width="860"></p>
 
-<p align="center"><img src="docs/media/tabs.gif" alt="Clicking through three tabs, closing one and opening a new tab" width="860"><br><sub><b>Tabs.</b> Vertical tabs; the selected one takes the space colour.</sub></p>
+**Compact modes.** Fold the tab list to icons, or hide everything and let the page take the window (Ctrl+B).
 
-<p align="center"><img src="docs/media/folders.gif" alt="A folder of two tabs folding and unfolding in the sidebar" width="860"><br><sub><b>Folders.</b> Fold a group and its tabs sleep.</sub></p>
+<p align="center"><img src="docs/media/panel.gif" alt="The shield in the address bar opens the site panel, and the tracking protection switch is turned off then on" width="860"></p>
 
-<p align="center"><img src="docs/media/compact.gif" alt="Compact mode: the sidebar and top bar hide and the page takes the window" width="860"><br><sub><b>Compact mode.</b> Ctrl+B: the page takes the whole window.</sub></p>
+**Site panel.** The shield shows the connection and what was blocked, and holds the switch for this site.
 
-<p align="center"><img src="docs/media/icons.gif" alt="The sidebar folding to icons only and back" width="860"><br><sub><b>Icons only.</b> The tab list folds to a narrow column of icons.</sub></p>
+<p align="center"><img src="docs/media/theme.gif" alt="The window changing from day to night and back" width="860"></p>
 
-<p align="center"><img src="docs/media/colour.gif" alt="The space card, with five colours picked in turn and the window taking each one" width="860"><br><sub><b>Space colour.</b> Pick a colour in the space card and the sidebar and frame follow.</sub></p>
+**Day and night.** Light sand by day, a dark desert by night, or follow Windows.
 
-<p align="center"><img src="docs/media/theme.gif" alt="The window changing from day to night" width="860"><br><sub><b>Day and night.</b> Day, night, or follow Windows; the switch cross-fades.</sub></p>
-
-<sub>These clips and the window captures are the real browser, recorded by the project's Windows test run (<code>gecko/hune/qa-media.ts</code>). The pages inside them are test pages written for the run.</sub>
+<sub>These clips were recorded from the real browser on the project's Windows test run (<code>gecko/hune/qa-video.ts</code>). The pages inside them are test pages written for the run.</sub>
 
 ## Features
 
