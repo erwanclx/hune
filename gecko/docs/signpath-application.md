@@ -47,9 +47,10 @@ blocks trackers by default (strict tracking protection, uBlock Origin
 installed on first start), restores only the active tab at startup, puts
 inactive tabs to sleep, imports bookmarks, history and passwords from other
 browsers, and makes no background connection beyond a short documented list
-(`gecko/docs/connections.md`). Extensions are WebExtensions. Version 1.0.0 is
-published on GitHub as an unsigned Windows installer; code signing is what
-this application is for.
+(`gecko/docs/connections.md`). Extensions are WebExtensions. Version 1.0.1 is
+published on GitHub (the first public release, 1.0.0, came out on 2026-12-12)
+as an unsigned Windows installer; code signing is what this application is
+for.
 
 **Publisher / team:** Flukx Studio (sole proprietorship of Thomas Devulder),
 flukxstudio.fr. Maintainer: Thomas Devulder, GitHub `TomaTV`.
@@ -72,8 +73,8 @@ approves the project and a signed release has been verified).
 - Builds run on GitHub Actions, on GitHub-hosted `windows-latest` runners,
   from the repository's own workflows:
   `.github/workflows/hune-gecko-windows.yml` (portable build and
-  installer, started by a manual dispatch, a change to `gecko/ci/RUN` or a
-  push that changes packaging on the `gecko` branch)
+  installer, started by a manual dispatch or by a push to `main` that changes
+  `gecko/`)
   and `.github/workflows/release.yml` (started only by pushing a tag
   `v*`, from `main`).
 - Steps, in the order the workflows run them: checkout of `gecko/` (no
@@ -86,7 +87,7 @@ approves the project and a signed release has been verified).
   upgrade and uninstall) and `hune/check.ts` (format, lint, types, unit
   tests).
 - Hune never compiles Gecko. `hune/package.ts` assembles the package from
-  a prebuilt Firefox 161 runtime, pinned by version and SHA-256 in
+  a prebuilt Firefox 162 runtime, pinned by version and SHA-256 in
   `gecko/floorp-runtime.lock.json` (checked at download), builds Hune's own
   interface (TypeScript, built with Deno and Vite), applies Hune's branding,
   preferences and policies from `gecko/hune/`, and sets the icon and the
@@ -116,11 +117,12 @@ approves the project and a signed release has been verified).
 
 **Release policy:**
 
-- Releases are made by pushing a tag `v<version>`; the CI builds and
-  attaches the files to a draft release; the maintainer reviews the
-  draft, then approves the publishing job (a protected GitHub
-  environment). Each signing request is approved manually by
-  the maintainer.
+- Releases are made by pushing a tag `v<version>` (`deno task release`);
+  the CI builds, tests (including a real update from the previous release)
+  and attaches the files to a draft release. Minor, major and security
+  releases wait for the maintainer's approval in a protected GitHub
+  environment before publishing. Each signing request is approved manually
+  by the maintainer in SignPath.
 - Versions follow semantic versioning (1.0.0, 1.0.1, ...); the version is recorded
   in `gecko/hune/version.json` and in the file properties of the signed
   executables.
@@ -139,7 +141,8 @@ approves the project and a signed release has been verified).
 >
 > Privacy. Hune does not send data about the user anywhere by default. The
 > connections it makes on its own are listed in
-> `gecko/docs/connections.md` ([à compléter: public URL]). The signing
+> `gecko/docs/connections.md`
+> (https://github.com/hune-browser/hune/blob/main/gecko/docs/connections.md). The signing
 > process receives only the build artifacts, never user data.
 
 **Security of the team:** multi-factor authentication on the GitHub account
