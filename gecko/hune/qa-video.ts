@@ -20,7 +20,8 @@
 //                          space switch and back
 //                 spaces   the space menu, Edit, the five colours, Save
 //                 compact  the sidebar's edge dragged to icons only and back,
-//                          hide the sidebar, a peek from the left edge, off
+//                          Ctrl+B hides the sidebar, a peek from the left
+//                          edge, Ctrl+B again
 //                 panel    the shield's site panel, protection off and on
 //                 theme    Settings, Appearance: night, then day
 //               Pages are served on localhost. It fails only when a clip's
@@ -319,15 +320,6 @@ const pt = (el, fx = 0.5, fy = 0.5) => {
   return [Math.round(x * k), Math.round(y * k)];
 };
 const tabOf = (end) => gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec.endsWith(end));
-const sidebarGap = (right = 0) => {
-  const sb = document.getElementById("sidebar-container").getBoundingClientRect();
-  const tabs = gBrowser.visibleTabs.map((t) => t.getBoundingClientRect()).filter((b) => b.height);
-  const bar = document.getElementById("hune-spaces")?.getBoundingClientRect();
-  const lo = Math.max(...tabs.map((b) => b.bottom), sb.top + 120);
-  const hi = bar && bar.height ? bar.top : sb.bottom - 60;
-  const k = devicePixelRatio;
-  return [Math.round((mozInnerScreenX + (right ? sb.right - right : sb.left + sb.width / 2)) * k), Math.round((mozInnerScreenY + (lo + hi) / 2) * k)];
-};
 `;
 
 /**
@@ -789,29 +781,21 @@ export async function checkDocsVideo(
           await sleep(150);
           await inp.send("up");
           await sleep(1000);
-          // Hide the sidebar through the layout menu (a right click).
-          await go(`sidebarGap(14)`, 550);
-          await sleep(200);
-          await inp.click(true);
-          const hide =
-            `pt(document.getElementById("hune-layout-compact-sidebar"))`;
-          if (!await waitFor(hide)) throw new Error("no layout menu");
-          await sleep(400);
-          await go(hide, 400);
-          await sleep(250);
-          await inp.click();
-          await sleep(600);
-          // Picked from the menu, the sidebar stays shown over the page
-          // until the pointer passes over it and leaves (docs-video runs of
-          // 2026-12-13): the cursor crosses it on its way to the page.
-          d.compactShownAfterMenu = await g(
-            `const s = document.getElementById("sidebar-container"), b = s.getBoundingClientRect();
-             return { peek: document.documentElement.hasAttribute("hune-sidebar-peek"), right: b.right, opacity: getComputedStyle(s).opacity };`,
-          );
-          await go(`sidebarGap()`, 350);
+          // Compact mode with its keys (Ctrl+B), the cursor resting on the
+          // page: picked from the layout menu, with the pointer then over
+          // the sidebar's place, the sidebar came back over the page and
+          // stayed after the pointer left (docs-video runs of 2026-12-13).
+          const shown = () =>
+            g(
+              `const e = document.elementFromPoint(40, innerHeight / 2);
+               return { sidebar: !!e?.closest("#sidebar-container"), peek: document.documentElement.hasAttribute("hune-sidebar-peek") };`,
+            );
           const r = await rest();
           if (r) await inp.glide(r, 650);
-          await sleep(1000);
+          await sleep(500);
+          await inp.key(0x42, [VK.ctrl]);
+          await sleep(1400);
+          d.compactAfterKey = await shown();
           // The peek: the cursor rests at the window's left edge.
           const edge = await at(
             `pt(document.getElementById("tabbrowser-tabbox"), 0, 0.5)`,
@@ -819,23 +803,14 @@ export async function checkDocsVideo(
           const left = await g<number>(
             `return Math.round((mozInnerScreenX + 4) * devicePixelRatio);`,
           );
-          if (edge) await inp.glide([left, edge[1]], 650);
-          await sleep(1100);
-          await go(`sidebarGap()`, 450);
-          await sleep(250);
-          await inp.click(true);
-          const off = `pt(document.getElementById("hune-layout-compact-off"))`;
-          if (!await waitFor(off)) {
-            throw new Error("no layout menu in the peek");
-          }
-          await sleep(400);
-          await go(off, 350);
-          await sleep(250);
-          await inp.click();
-          await sleep(500);
-          const r2 = await rest();
-          if (r2) await inp.glide(r2, 700);
-          await sleep(1000);
+          if (edge) await inp.glide([left, edge[1]], 700);
+          await sleep(1400);
+          d.compactAtEdge = await shown();
+          if (r) await inp.glide(r, 700);
+          await sleep(1200);
+          d.compactAfterLeave = await shown();
+          await inp.key(0x42, [VK.ctrl]);
+          await sleep(1500);
         },
       },
       panel: {
