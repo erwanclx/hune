@@ -3,9 +3,10 @@
 // QA module of hune/qa.ts: video of the real window for the README (docs-video).
 //   docs-video  runs only with --only docs-video, on the Windows CI runner. The
 //               screen is set to 1920x1080 when the runner allows it, the
-//               window to 1280x800, and ffmpeg's gdigrab records the window's
-//               visible frame (DWM's bounds, inset until no edge row or
-//               column is a border line) at 60 fps with the cursor, while the
+//               window to 1280x800, and ffmpeg's gdigrab records its client
+//               area within DWM's visible frame, 1 px in (each side moved in
+//               again while it is a border line), at 30 fps with the cursor
+//               (v-window-around.png keeps the frame and 4 px around), while the
 //               real Windows cursor and keyboard drive it (user32 through one
 //               PowerShell helper: eased glides of 10 ms steps, real clicks,
 //               drags and keys). One clip per feature, written to
@@ -30,7 +31,9 @@ import { type Finding, finding, quit, sleep, start } from "./qa-core.ts";
 import { activate } from "./qa-rc14.ts";
 import { chrome, DIR, handler, QUIET } from "./qa-media.ts";
 
-const FPS = 60;
+// 60 was tried: a 1280x800 grab takes about 20 ms on the runner, so it
+// kept 40 fps with uneven gaps of 17 and 33 ms; 30 keeps an even pace.
+const FPS = 30;
 
 async function where(exe: string): Promise<string> {
   const out = await new Deno.Command("where", {
@@ -294,7 +297,11 @@ const sidebarGap = () => {
 };
 `;
 
-/** Lines of a frame (rgb24) that differ from the line 3 px inside. */
+/**
+ * How much of each edge line of a frame (rgb24) differs from the line 3 px
+ * inside. A border line (the desktop, the frame's edge) runs the whole
+ * length: over 85 % of it apart. The window's own parts never do.
+ */
 export function edgeLines(
   px: Uint8Array,
   w: number,
@@ -326,7 +333,7 @@ export function edgeLines(
 }
 
 const lined = (e: Record<string, number>) =>
-  Object.entries(e).filter(([, v]) => v > 0.5).map(([k]) => k);
+  Object.entries(e).filter(([, v]) => v > 0.85).map(([k]) => k);
 
 export async function checkDocsVideo(
   bin: string,
@@ -359,6 +366,11 @@ export async function checkDocsVideo(
       ...QUIET,
       "hune.theme.mode": "day",
       "intl.locale.requested": "en-US",
+      // The pages are on http://localhost: an address typed without its
+      // scheme stays on http.
+      "dom.security.https_first": false,
+      "dom.security.https_first_schemeless": false,
+      "browser.fixup.fallback-to-https": false,
     },
   });
   const { m } = s;
@@ -484,21 +496,70 @@ export async function checkDocsVideo(
     );
     if (!bounds) throw new Error("no window bounds");
     const [fl, ft, fr, fb] = bounds.frame;
-    // The crop: the visible frame inset until no edge is a border line.
+    // The window and 4 px around it, kept to look at its edges.
+    const around = [fl - 4, ft - 4, (fr - fl + 8) & ~1, (fb - ft + 8) & ~1];
+    const aroundPx = await grab(around);
+    const png = new Deno.Command(ffmpeg, {
+      args: [
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-video_size",
+        `${around[2]}x${around[3]}`,
+        "-i",
+        "-",
+        "-frames:v",
+        "1",
+        path.join(DIR, "v-window-around.png"),
+      ],
+      stdin: "piped",
+      stdout: "null",
+      stderr: "null",
+    }).spawn();
+    const pw = png.stdin.getWriter();
+    await pw.write(aroundPx);
+    await pw.close();
+    await png.status;
+    // The crop: the client area inside the visible frame, 1 px in, each
+    // side moved in again while it is a border line (at most 4 px).
+    const [ix, iy, iw, ih] = d.inner as number[];
+    const box = [
+      Math.max(fl, ix),
+      Math.max(ft, iy),
+      Math.min(fr, ix + iw),
+      Math.min(fb, iy + ih),
+    ];
+    const ins: Record<string, number> = {
+      left: 1,
+      top: 1,
+      right: 1,
+      bottom: 1,
+    };
     let crop: number[] = [];
     const probes: unknown[] = [];
-    for (let inset = 2; inset <= 6; inset++) {
-      const w = (fr - fl - 2 * inset) & ~1;
-      const h = (fb - ft - 2 * inset) & ~1;
-      crop = [fl + inset, ft + inset, w, h];
+    for (let round = 0; round < 5; round++) {
+      const x = box[0] + ins.left;
+      const y = box[1] + ins.top;
+      crop = [
+        x,
+        y,
+        (box[2] - ins.right - x) & ~1,
+        (box[3] - ins.bottom - y) & ~1,
+      ];
       const px = await grab(crop);
-      if (px.length !== w * h * 3) {
-        probes.push({ inset, bytes: px.length });
-        continue;
+      if (px.length !== crop[2] * crop[3] * 3) {
+        probes.push({ crop, bytes: px.length });
+        break;
       }
-      const e = edgeLines(px, w, h);
-      probes.push({ inset, edges: e });
-      if (!lined(e).length) break;
+      const e = edgeLines(px, crop[2], crop[3]);
+      probes.push({ crop, edges: e });
+      const bad = lined(e);
+      if (!bad.length) break;
+      for (const side of bad) ins[side]++;
     }
     d.crop = crop;
     d.cropProbes = probes;
@@ -557,13 +618,20 @@ export async function checkDocsVideo(
           await inp.key(VK.enter);
           await sleep(1300);
           // A real drag: Reading list onto Field notes makes a folder.
-          await go(`pt(tabOf("/reading-list"), 0.3)`, 700);
+          // Firefox groups while the dragged row overlaps the other one by
+          // less than its move-over threshold (80 %): about half a row.
+          const from = await at(`pt(tabOf("/reading-list"), 0.3)`);
+          const onto = await at(`pt(tabOf("/field-notes"), 0.3)`);
+          if (!from || !onto) throw new Error("no tabs to drag");
+          await inp.glide(from, 700);
           await sleep(250);
           await inp.send("down");
-          const from = await at(`pt(tabOf("/reading-list"), 0.3)`);
-          if (from) await inp.glide([from[0] + 6, from[1] - 8], 140);
-          await go(`pt(tabOf("/field-notes"), 0.32, 0.5)`, 650);
-          await sleep(750);
+          await inp.glide([from[0] + 4, from[1] - 6], 140);
+          await inp.glide(
+            [from[0] + 10, Math.round((from[1] + onto[1]) / 2)],
+            600,
+          );
+          await sleep(900);
           await inp.send("up");
           const editor = await waitFor(
             `pt(document.querySelector("#hune-folder-editor .hfe-name"))`,
@@ -572,7 +640,7 @@ export async function checkDocsVideo(
           if (!editor) {
             // No native drag on this runner: the folder is made for it.
             await g(
-              `const a = tabOf("/field-notes"), b = tabOf("/reading-list"); gBrowser.addTabGroup([a, b], { label: "Weekend", insertBefore: a }); return true;`,
+              `${PT} const a = tabOf("/field-notes"), b = tabOf("/reading-list"); gBrowser.addTabGroup([a, b], { label: "Weekend", insertBefore: a }); return true;`,
             );
             await sleep(900);
           } else {

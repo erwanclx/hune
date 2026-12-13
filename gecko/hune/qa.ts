@@ -286,7 +286,7 @@
 //               saved as stills and frames for the README and the site
 //               (hune/qa-media.ts); it never fails a run.
 //   docs-video  only with --only docs-video (Windows CI): the real window
-//               recorded with ffmpeg gdigrab at 60 fps while the real cursor
+//               recorded with ffmpeg gdigrab at 30 fps while the real cursor
 //               and keyboard drive it, one clip per feature
 //               (hune/qa-video.ts); it fails only on a border line at an
 //               edge of a clip.
