@@ -1,0 +1,59 @@
+# CI: the flakiness ledger (gecko/docs/ci-rules.md), once a day and by hand
+# (`gh workflow run ci-flaky-ledger.yml`), a couple of minutes of Linux.
+#
+# Reads the hune-qa artifact of the last 20 Windows test runs (any branch,
+# the nightly and the pull request passes included), counts per check how
+# many were flaky (failed, then passed when run again alone) or red, writes
+# the table to the job summary and the counts to the `flaky-ledger`
+# artifact. A check flaky in 3 of those runs or more gets one open issue,
+# label `ci`, with its first failures and their runs; the issue is updated
+# while the check stays flaky, and closed by hand once it is fixed.
+
+name: "CI: flakiness ledger"
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: ci-flaky-ledger
+  cancel-in-progress: false
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: gecko
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: gecko
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+
+      - name: Install dependencies
+        run: deno install
+
+      - name: Ledger of the last 20 runs, issues for the checks flaky in 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: deno run -A hune/flaky-ledger.ts --runs 20 --threshold 3 --out _dist/flaky-ledger --issues
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: flaky-ledger
+          path: gecko/_dist/flaky-ledger
+          retention-days: 90
+          if-no-files-found: warn

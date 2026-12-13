@@ -7,6 +7,8 @@
 #   build         package, installer, sizes; plans the QA shards (as many
 #                 runners as the chosen checks need, at most 8) and uploads
 #                 the installer first.
+#   check         check.ts (format, lint, types, unit tests) on Windows, in
+#                 parallel with the build; its result joins the report.
 #   test          (needs build) installer, HKCU, session, update steps, each
 #                 a result in gecko/_dist/hune-qa (hune/qa.ts step).
 #   qa            (needs build) the QA checks of hune/qa.ts in parallel
@@ -14,7 +16,7 @@
 #                 runs once more alone at the end of its shard: passing then,
 #                 it is "flaky" (green, listed in the summary), failing again
 #                 it stays red.
-#   qa-merge      (needs test, qa; Linux) joins everything into
+#   qa-merge      (needs check, test, qa; Linux) joins everything into
 #                 qa-report.json (artifact hune-qa), writes the job summary
 #                 (failures, flaky checks, slowest) and fails when a check
 #                 failed.
@@ -25,8 +27,14 @@
 #
 # Inputs: `qa_only` (check names) and `qa_preset` (areas: ui, zoom, import,
 # pages, urlbar, folders, sidebar, private, theme, system, smoke, flaky;
-# hune/qa-presets.ts) choose the checks, both empty = all. `visual: false`
-# skips the bench. The test build's installer is packed fast (zip, not
+# hune/qa-presets.ts) choose the checks, both empty = all. The visual
+# bench runs when asked (`-f visual=true`, the nightly and `qa:full`).
+# `repeat` (copies, at most 8) and `times` (runs per copy) measure a flake:
+# each copy runs the chosen checks `times` times, every result kept
+# (<check>@r<copy>.<n>); `retry: false` keeps first failures
+# (gecko/docs/ci-rules.md, "Measuring a flake").
+#
+# The test build's installer is packed fast (zip, not
 # lzma2/ultra64: about two minutes less); the files it installs are the
 # same. Installers to hand-test come from "Hune Gecko: Windows portable",
 # which keeps the shipping packing, like the release.
@@ -49,7 +57,7 @@ on:
       visual:
         description: "Run the visual bench (4 parallel shards, then one merged visual artifact)"
         type: boolean
-        default: true
+        default: false
       lang:
         description: "Interface language of the visual bench (en-US, fr-FR...)"
         type: string
@@ -62,6 +70,18 @@ on:
         description: "Run only an area: ui, zoom, import, pages, urlbar, folders, sidebar, private, theme, system, smoke, flaky (comma separated)"
         type: string
         default: ""
+      repeat:
+        description: "Measure a flake: copies of the chosen checks on parallel runners (1 to 8)"
+        type: string
+        default: "1"
+      times:
+        description: "Measure a flake: runs of the chosen checks in each copy"
+        type: string
+        default: "1"
+      retry:
+        description: "Run a failed check once more alone (false: keep first failures, to measure a flake)"
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       network_seconds:
@@ -82,6 +102,19 @@ on:
       qa_preset:
         type: string
         default: ""
+      repeat:
+        type: string
+        default: "1"
+      times:
+        type: string
+        default: "1"
+      retry:
+        type: boolean
+        default: true
+
+# Deno's cache folder, out of the checkout (saved by green jobs only).
+env:
+  DENO_DIR: ${{ github.workspace }}/../deno-dir
 
 permissions:
   contents: read
@@ -129,8 +162,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-          cache: true
-          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
 
       # Before anything long: a typo in qa_only or qa_preset fails here.
       - name: Plan the QA shards
@@ -138,8 +178,9 @@ jobs:
         env:
           QA_ONLY: ${{ inputs.qa_only }}
           QA_PRESET: ${{ inputs.qa_preset }}
+          REPEAT: ${{ inputs.repeat }}
         run: |
-          plan="$(deno run -A hune/qa-presets.ts plan --only "$QA_ONLY" --preset "$QA_PRESET" --max 8)"
+          plan="$(deno run -A hune/qa-presets.ts plan --only "$QA_ONLY" --preset "$QA_PRESET" --max 8 --repeat "${REPEAT:-1}")"
           only="$(jq -r .only <<<"$plan")"
           shards="$(jq -c .shards <<<"$plan")"
           {
@@ -168,6 +209,11 @@ jobs:
 
       - name: Install UI dependencies
         run: deno install
+
+      # A format, lint or type error ends the run here, in about a minute,
+      # not after the build and the checks (the check job runs every step).
+      - name: Format, lint and types first
+        run: deno run -A hune/check.ts --only format,lint,types
 
       - name: Build UI and package
         run: deno run -A hune/package.ts --target windows --test-page --rcedit "$(cygpath -w "$PWD/_tools/rcedit-x64.exe")" ${{ inputs.packs && '--packs' || '' }}
@@ -233,6 +279,83 @@ jobs:
           retention-days: 1
           if-no-files-found: warn
 
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}
+
+  # check.ts on Windows (the primary platform), next to the build instead
+  # of before the test job's steps: about two minutes off a short run.
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: gecko
+    env:
+      QA: _dist/hune-qa
+    steps:
+      - name: Defender real-time scan off (no browser runs here)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: .
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+
+      - name: Keep line endings as committed
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with:
+          # .github: release_workflow_test.ts and workflows_test.ts (in
+          # check.ts) read the workflows.
+          sparse-checkout: |
+            gecko
+            .github
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
+
+      - name: Install UI dependencies
+        run: deno install
+
+      - name: Checks of Hune's TypeScript
+        continue-on-error: true
+        run: |
+          mkdir -p "$QA"
+          deno run -A hune/qa.ts step check "visible bug" -- deno run -A hune/check.ts
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: hune-qa-check
+          path: gecko/_dist/hune-qa
+          retention-days: 1
+          if-no-files-found: warn
+
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}
+
   test:
     needs: build
     runs-on: windows-latest
@@ -272,8 +395,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-          cache: true
-          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
 
       - name: Install UI dependencies
         run: deno install
@@ -299,10 +429,6 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: Set-MpPreference -DisableRealtimeMonitoring $false
-
-      - name: Checks of Hune's TypeScript
-        continue-on-error: true
-        run: deno run -A hune/qa.ts step check "visible bug" -- deno run -A hune/check.ts
 
       - name: HKCU snapshot before the installer smoke test
         continue-on-error: true
@@ -385,6 +511,14 @@ jobs:
           retention-days: 1
           if-no-files-found: warn
 
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}
+
   # The QA checks in parallel shards (balanced by hune/qa-weights.json; as
   # many as the build job planned). Each shard installs the build and runs
   # its share; qa-merge joins the reports.
@@ -428,8 +562,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-          cache: true
-          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
 
       - name: Install UI dependencies
         run: deno install
@@ -457,7 +598,20 @@ jobs:
         continue-on-error: true
         env:
           QA_ONLY: ${{ needs.build.outputs.qa_only }}
-        run: deno run -A hune/qa.ts --bin "${{ steps.install.outputs.dir }}" --out "$QA" --shard "${{ matrix.shard }}/${{ needs.build.outputs.qa_count }}" --network-seconds "${{ inputs.network_seconds }}" --only "$QA_ONLY"
+          SHARD: ${{ matrix.shard }}
+          COUNT: ${{ needs.build.outputs.qa_count }}
+          REPEAT: ${{ inputs.repeat }}
+          TIMES: ${{ inputs.times }}
+          RETRY: ${{ inputs.retry }}
+        run: |
+          # repeat > 1: every copy runs every chosen check (a flake measure).
+          if [ "${REPEAT:-1}" -gt 1 ]; then
+            pick=(--tag "r$SHARD")
+          else
+            pick=(--shard "$SHARD/$COUNT")
+          fi
+          if [ "$RETRY" = false ]; then pick+=(--no-retry); fi
+          deno run -A hune/qa.ts --bin "${{ steps.install.outputs.dir }}" --out "$QA" "${pick[@]}" --times "${TIMES:-1}" --network-seconds "${{ inputs.network_seconds }}" --only "$QA_ONLY"
 
       - name: No key under Software Ablaze or named Floorp after every start of the run
         continue-on-error: true
@@ -477,11 +631,19 @@ jobs:
           retention-days: 1
           if-no-files-found: warn
 
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}
+
   # One report from the steps job and every shard; fails when a check failed.
   # Linux: it only reads JSON files (a Windows runner spent a minute and a
   # half restoring Deno's cache for nine seconds of work).
   qa-merge:
-    needs: [test, qa]
+    needs: [check, test, qa]
     if: ${{ !cancelled() && needs.qa.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -501,8 +663,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-          cache: true
-          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
 
       - name: Install UI dependencies
         run: deno install
@@ -511,6 +680,12 @@ jobs:
         continue-on-error: true
         with:
           name: hune-qa-steps
+          path: gecko/_dist/hune-qa
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: hune-qa-check
           path: gecko/_dist/hune-qa
 
       - uses: actions/download-artifact@v4
@@ -539,6 +714,14 @@ jobs:
         run: |
           echo "at least one check failed (twice, when run again alone): see the summary and qa-report.json in the hune-qa artifact"
           exit 1
+
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}
 
   # The visual bench in 4 parallel shards (one per theme and scale); run
   # serially it took 26 minutes. Each shard installs the build and captures
@@ -582,8 +765,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-          cache: true
-          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
 
       - name: Install UI dependencies
         run: deno install
@@ -626,6 +816,14 @@ jobs:
           retention-days: 1
           if-no-files-found: warn
 
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}
+
   visual-merge:
     if: ${{ !cancelled() && inputs.visual && needs.build.result == 'success' }}
     needs: [build, visual]
@@ -648,8 +846,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-          cache: true
-          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
 
       - name: Install UI dependencies
         run: deno install
@@ -669,3 +874,11 @@ jobs:
           path: gecko/_dist/hune-visual
           retention-days: 14
           if-no-files-found: warn
+
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}

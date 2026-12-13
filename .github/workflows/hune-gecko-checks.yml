@@ -1,5 +1,8 @@
-# Hune on Gecko: checks on every push and pull request that touch gecko/ or
-# .github/. No package is built here (see hune-gecko-windows.yml): Hune's
+# Hune on Gecko: checks on every push, to any branch, that touches gecko/
+# or .github/ (and on pull requests from forks, whose pushes run nowhere
+# here). The cheap gate: a format, lint, type, unit test or workflow error
+# is red here in about four minutes, before any Windows test pass
+# (gecko/docs/ci-rules.md). No package is built here (see hune-gecko-windows.yml): Hune's
 # TypeScript checks and the host tests, on Windows (the primary platform)
 # and on Linux in parallel.
 
@@ -10,12 +13,16 @@ name: "Hune Gecko: checks"
 # rc13_test.ts, shortcuts_test.ts).
 on:
   push:
-    branches: [gecko, main]
+    branches: ["**"]
     paths: ["gecko/**", ".github/**"]
   pull_request:
-    branches: [gecko, main]
+    branches: [main, "release/**"]
     paths: ["gecko/**", ".github/**"]
   workflow_dispatch:
+
+# Deno's cache folder, out of the checkout (saved by green jobs only).
+env:
+  DENO_DIR: ${{ github.workspace }}/../deno-dir
 
 permissions:
   contents: read
@@ -27,6 +34,8 @@ concurrency:
 jobs:
   checks:
     name: checks (${{ matrix.name }})
+    # A pull request from this repository was checked by its push already.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -64,8 +73,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
-          cache: true
-          cache-hash: ${{ hashFiles('gecko/deno.lock') }}
+
+      # Deno's cache of this job, saved below only by a green run.
+      - name: Restore Deno's cache
+        id: deno-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: deno-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gecko/deno.lock') }}
+          restore-keys: deno-${{ runner.os }}-${{ github.job }}-
 
       - name: Install dependencies
         run: deno install
@@ -76,9 +92,18 @@ jobs:
       - name: Host tests
         run: deno task test:host
 
+      # After a green job only: a failed one never leaves a partial cache.
+      - name: Save Deno's cache
+        if: ${{ success() && steps.deno-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DENO_DIR }}
+          key: ${{ steps.deno-cache.outputs.cache-primary-key }}
+
   # The workflows themselves: syntax, expressions, job graph, action inputs
   # (actionlint, pinned). Its shellcheck pass is off: the scripts predate it.
   actionlint:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

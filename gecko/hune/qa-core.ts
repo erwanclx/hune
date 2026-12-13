@@ -683,6 +683,15 @@ export function isBlankFlake(findings: Finding[]): boolean {
     );
 }
 
+/**
+ * A tag added to each result's name and file (`<check>@<tag>`): a check run
+ * several times in one report (qa.ts --tag, --times) keeps every result.
+ */
+let resultTag = "";
+export function setResultTag(tag: string): void {
+  resultTag = tag;
+}
+
 export async function runCheck(
   name: string,
   fn: (details: Record<string, unknown>, findings: Finding[]) => Promise<
@@ -723,8 +732,9 @@ ${e.stack ?? ""}`
     break;
   }
   if (firstAttempt) details.retriedAfterBlankFirstPage = firstAttempt;
+  const id = resultTag ? `${name}@${resultTag}` : name;
   const run: CheckResult = {
-    check: name,
+    check: id,
     ok: findings.length === 0,
     ...(skipped ? { skipped } : {}),
     seconds: (Date.now() - t0) / 1000,
@@ -733,11 +743,11 @@ ${e.stack ?? ""}`
   };
   const result = previous ? afterRetry(previous, run) : run;
   Deno.writeTextFileSync(
-    path.join(OUT, `qa-${name}.json`),
+    path.join(OUT, `qa-${id}.json`),
     JSON.stringify(result, null, 2),
   );
   console.log(
-    `[qa] ${result.ok ? "ok  " : skipped ? "skip" : "FAIL"} ${name} (${
+    `[qa] ${result.ok ? "ok  " : skipped ? "skip" : "FAIL"} ${id} (${
       run.seconds.toFixed(0)
     } s)${result.flaky ? " flaky: passed when run again alone" : ""}${
       result.retried ? " (failed again when run alone)" : ""

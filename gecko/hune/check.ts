@@ -6,9 +6,10 @@
 //
 //   deno run -A hune/check.ts
 //   deno task check:fast        (hune/check.ts --fast [--base <ref>])
+//   deno run -A hune/check.ts --only format,lint,types   (named steps)
 //
 // --fast is for the edit loop, not a gate: format, lint and types of the
-// files changed since <base> (default origin/gecko, plus the uncommitted
+// files changed since <base> (default origin/main, plus the uncommitted
 // ones), then only the test steps whose name matches a changed file (a
 // change to qa-rc18.ts runs rc18_test.ts), four at a time. Commits and CI
 // still need the full run.
@@ -68,6 +69,21 @@ const STEPS: [string, string[]][] = [
   ["update check tests", ["test", "-A", "hune/update_check_test.ts"]],
   ["update card tests", ["test", "-A", "hune/update_ui_test.ts"]],
   ["release workflow tests", ["test", "-A", "hune/release_workflow_test.ts"]],
+  ["workflow tests", ["test", "-A", "hune/workflows_test.ts"]],
+  ["flaky ledger tests", ["test", "-A", "hune/flaky-ledger_test.ts"]],
+  ["finishing tests", ["test", "-A", "hune/finitions_test.ts"]],
+  ["fluent text tests", ["test", "-A", "hune/fluent_text_test.ts"]],
+  ["key name tests", ["test", "-A", "hune/key_names_test.ts"]],
+  ["settings coverage tests", [
+    "test",
+    "-A",
+    "hune/settings_coverage_test.ts",
+  ]],
+  ["shortcut page data tests", [
+    "test",
+    "-A",
+    "hune/shortcut_page_data_test.ts",
+  ]],
   ["release notes tests", ["test", "-A", "hune/notes_test.ts"]],
   ["upstream tests", ["test", "-A", "hune/upstream_test.ts"]],
   ["language tests", ["test", "-A", "hune/locales_test.ts"]],
@@ -225,7 +241,7 @@ if (import.meta.main) {
   let failed = 0;
   if (Deno.args.includes("--fast")) {
     const i = Deno.args.indexOf("--base");
-    const base = i >= 0 ? Deno.args[i + 1] : "origin/gecko";
+    const base = i >= 0 ? Deno.args[i + 1] : "origin/main";
     const changed = changedFiles(base);
     const plan = fastSteps(changed, STEPS);
     console.log(
@@ -243,7 +259,18 @@ if (import.meta.main) {
         : "fast checks passed (before a commit: deno run -A hune/check.ts)",
     );
   } else {
-    for (const step of STEPS) if (!(await runStep(step))) failed++;
+    // --only a,b: the named steps (the CI build job runs format, lint and
+    // types before it builds); an unknown name is an error.
+    const i = Deno.args.indexOf("--only");
+    const names = i >= 0 ? Deno.args[i + 1].split(",") : [];
+    const unknown = names.filter((n) => !STEPS.some(([s]) => s === n));
+    if (unknown.length) {
+      throw new Error(`unknown step(s): ${unknown.join(", ")}`);
+    }
+    const plan = names.length
+      ? STEPS.filter(([s]) => names.includes(s))
+      : STEPS;
+    for (const step of plan) if (!(await runStep(step))) failed++;
     console.log(failed ? `${failed} step(s) failed` : "all checks passed");
   }
   Deno.exit(failed ? 1 : 0);

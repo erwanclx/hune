@@ -218,12 +218,14 @@ export async function checkRc14ImportIcons(
       cookies: 0,
     });
     await openWelcome(m, "import");
+    // The list of the planted browser, whole: its bookmarks row and the
+    // Icons row (the list is drawn again when the source changes).
     await poll(
       () =>
         m.executeScript(
-          "return document.querySelectorAll('.what .srow').length;",
+          `return !!document.querySelector('.what input.check[value="bookmarks"]') && !!document.querySelector('.what .imp-icons-row');`,
         ),
-      (n: number) => n > 0,
+      Boolean,
       30,
     );
     // The Icons row before the click (RC14, Thomas's last test): a row of
@@ -517,9 +519,10 @@ async function importOnce(
     await poll(
       () =>
         m.executeScript(
-          "return document.querySelectorAll('.what .srow').length;",
+          `const [marks] = arguments; return !!document.querySelector('.what .imp-icons-row') && (!marks || !!document.querySelector('.what input.check[value="bookmarks"]'));`,
+          [bookmarks > 0],
         ),
-      (n: number) => n > 0,
+      Boolean,
       30,
     );
     await m.executeScript(

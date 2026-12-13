@@ -52,11 +52,28 @@ Deno.test("CA-02 : Ctrl+Alt+Right/Left switch space, and Ctrl+1 to 9 (T2)", () =
     "previous runs changeWorkspaceToPrevious",
   );
   assert(index.includes("SPACE_NUMBER_KEYS"), "Ctrl+1 to 9 taken for spaces");
-  const settings = read("hune/chrome/pages/settings.js");
-  assert(settings.includes('"Ctrl+Alt+Right", "Next space"'), "listed: next");
+  // Settings lists the shortcuts from shortcut-data.js, generated from
+  // hune-theme/shortcut-list.ts (shortcut_page_data_test.ts keeps the two
+  // equal): both name the keys, the list ties them to the key ids above.
+  const list = read(theme + "shortcut-list.ts");
   assert(
-    settings.includes('"Ctrl+Alt+Left", "Previous space"'),
-    "listed: previous",
+    /keys: "Ctrl\+Alt\+Right",\s*action: "Next space",\s*ids: \["hune-key-space-next"\]/
+      .test(list),
+    "listed: next, on hune-key-space-next",
+  );
+  assert(
+    /keys: "Ctrl\+Alt\+Left",\s*action: "Previous space",\s*ids: \["hune-key-space-prev"\]/
+      .test(list),
+    "listed: previous, on hune-key-space-prev",
+  );
+  const shown = read("hune/chrome/pages/shortcut-data.js");
+  assert(
+    /"Ctrl\+Alt\+Right",\s*"Next space"/.test(shown),
+    "shown in Settings: next",
+  );
+  assert(
+    /"Ctrl\+Alt\+Left",\s*"Previous space"/.test(shown),
+    "shown in Settings: previous",
   );
 });
 

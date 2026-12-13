@@ -2,6 +2,8 @@
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
   ALL_CHECKS,
+  NAMED_ONLY,
+  plan,
   presetChecks,
   PRESETS,
   selectChecks,
@@ -20,7 +22,7 @@ Deno.test("presets: ALL_CHECKS is exactly what qa.ts runs", () => {
   const text = Deno.readTextFileSync(new URL("./qa.ts", import.meta.url));
   const ran = [...text.matchAll(/await go\(\s*"([a-z0-9-]+)"/g)]
     .map((m) => m[1])
-    .filter((n) => n !== "packs" && n !== "packs-download");
+    .filter((n) => !NAMED_ONLY.includes(n));
   assertEquals([...ran].sort(), [...ALL_CHECKS].sort());
   assertEquals(new Set(ALL_CHECKS).size, ALL_CHECKS.length, "no duplicate");
 });
@@ -141,4 +143,22 @@ Deno.test("weights: measured seconds replace the old ones, the first run's when 
     { ...passed, check: "real-folders-0", seconds: 1 },
   ], ALL_CHECKS);
   assertEquals(next, { old: 5, pages: 161, "urlbar-typed": 30 });
+});
+
+Deno.test("plan: repeat makes that many copies of the chosen checks, within max", () => {
+  const w = { a: 10, b: 20 };
+  assertEquals(plan(["a", "b"], 8, 1, w), {
+    only: "a,b",
+    shards: [0],
+    repeat: 1,
+  });
+  assertEquals(plan(["a"], 8, 5, w).shards, [0, 1, 2, 3, 4]);
+  assertThrows(() => plan(["a"], 8, 9, w));
+  assertThrows(() => plan(["a"], 8, 0, w));
+  assertEquals(selectChecks("session-smoke", "", ALL_CHECKS, NAMED_ONLY), [
+    "session-smoke",
+  ]);
+  assert(
+    !selectChecks("", "", ALL_CHECKS, NAMED_ONLY).includes("session-smoke"),
+  );
 });
