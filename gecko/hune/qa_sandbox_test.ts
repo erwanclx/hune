@@ -211,6 +211,9 @@ const NOT_A_BROWSER: Record<string, Record<string, string>> = {
     '"where"': "finds ffmpeg",
     '"choco"': "installs ffmpeg on the CI runner when it is missing",
     ffmpeg: "records the CI runner's screen (gdigrab), never a browser",
+    ffprobe: "reads the grab times of a clip",
+    '"powershell"':
+      "sets the CI runner's screen mode, reads the window's frame, moves and clicks the cursor and types (user32), CI runner only",
   },
   "qa-rc19.ts": {
     '"powershell"':
