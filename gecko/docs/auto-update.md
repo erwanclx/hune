@@ -19,7 +19,10 @@ on top and why.
 - Settings, General, Updates: the version, a Check button, a hint, and the
   switch `hune.update.enabled`.
 - Tests: `update_test.ts`, `update_check_test.ts`, `update-smoke.ts` (the
-  release workflow's N-1 to N test).
+  release workflow's N-1 to N test; `--diag` and the workflow
+  `update-real.yml` run it by hand on a published release and a release
+  build). The updater's lines are console API events: a test reads them
+  from `nsIConsoleAPIStorage`, not `nsIConsoleService`.
 
 ## What was added
 
