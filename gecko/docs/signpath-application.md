@@ -6,6 +6,24 @@ states what the repository shows; `[à compléter]` marks what Thomas has to
 fill in. The sections "Before sending" and "Risks" are internal: do not
 paste them.
 
+## Outcome (2026-12-13)
+
+The application was sent on 2026-12-13 and declined the same day by the SignPath Foundation
+(oss-support@signpath.org): the programme looks for public trust and visibility
+(GitHub stars, forks, contributors, external articles, independent discussions,
+institutional backing, sustained activity) and Hune, released the day before, did not show
+enough yet. They invite a new application once the project is better known, or a regular paid
+SignPath subscription (https://docs.signpath.io/change-subscription).
+
+Options, to decide: (1) reapply when there are external references (press, discussions, stars,
+contributors); (2) a paid code signing certificate from an authority (for example Certum's
+open source certificate, price to check on shop.certum.eu); Microsoft's Artifact Signing is
+limited to individuals in the USA and Canada (check the current rules for an organisation in
+France); (3) the paid SignPath plan. SmartScreen reputation also builds with downloads: a
+signed installer reduces the warning over time, it does not always remove it at once.
+
+The text below is kept for a new application.
+
 ## What the programme asks (checked 2026-12-03)
 
 Source: https://signpath.org/terms (the page says it is a draft) and

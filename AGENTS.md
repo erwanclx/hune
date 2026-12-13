@@ -21,9 +21,9 @@ holds Floorp v12.21.4 plus Hune's layer, packaged on Floorp's prebuilt Firefox
 `gecko/JOURNAL.md`, state in `gecko/HANDOFF.md`, Windows checks in
 `gecko/TESTER.md`). Build instructions: `docs/building.md`. Releases are made
 with `deno task release <version>` (`gecko/docs/releases.md`: patch releases
-need no click, minor, major and security releases one approval); the next
-ones are a signed `1.0.1` once SignPath approves the project (Thomas applies)
-with Firefox 162 and Floorp v12.21.5 (branch `upstream-162`, PR #78). The
+need no click, minor, major and security releases one approval); Hune 1.0.1 (Firefox 162, Floorp 12.21.5) is out. The installer is not
+code-signed: the SignPath Foundation declined on 2026-12-13 (too little public
+visibility), so a paid certificate or a later reapplication is the way to sign. The
 site (`site` branch, built by Cloudflare; previews of other branches are off)
 is live with a compare page and a blog.
 
