@@ -188,6 +188,7 @@ export const ALL_CHECKS = [
   "update-popup",
   "docs-media",
   "docs-matrix",
+  "docs-video",
 ];
 
 /**

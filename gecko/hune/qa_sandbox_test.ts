@@ -207,6 +207,11 @@ const NOT_A_BROWSER: Record<string, Record<string, string>> = {
     '"powershell"':
       "moves and clicks the cursor, turns the wheel with Ctrl (user32), CI runner only",
   },
+  "qa-video.ts": {
+    '"where"': "finds ffmpeg",
+    '"choco"': "installs ffmpeg on the CI runner when it is missing",
+    ffmpeg: "records the CI runner's screen (gdigrab), never a browser",
+  },
   "qa-rc19.ts": {
     '"powershell"':
       "reads the icons Windows holds for Hune's windows (user32), CI runner only",
