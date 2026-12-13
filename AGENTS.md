@@ -137,3 +137,18 @@ in use.
 - No "Floorp" or "Firefox" visible in the interface, except in the credits
   (`hune/strings.ts --check`).
 - Read [`docs/research/`](docs/research/README.md) before designing a subsystem.
+- Run `deno task map` (in `gecko/`) for the code map in `.mission/map`, and
+  read a file's note before changing it (`gecko/docs/codemap.md`).
+
+## Issues
+
+One issue per problem, written with the "Task" template. Each states:
+Summary; where it was found (version, screenshot path); Area; Files and
+dependencies (paths checked against `main`); what else it touches
+(features, prefs, QA checks); how to reproduce or verify on CI (a check
+that fails before the fix); Acceptance. Add the `area:*` label, the
+milestone, links to related issues and the code map note
+(`.mission/map/files/<note>.md` after `deno task map`). Screenshots with
+personal data (emails, names, accounts) are never attached or quoted:
+describe them. Close an issue only with the evidence (a commit, a release
+or a check). Details: `gecko/docs/codemap.md`, "Writing an issue".

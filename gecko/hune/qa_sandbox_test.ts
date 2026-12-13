@@ -232,6 +232,7 @@ const NOT_A_BROWSER: Record<string, Record<string, string>> = {
   },
   "qa-sidebar.ts": { '"powershell"': "moves the cursor (CI runner only)" },
   "qa.ts": { "cmd[0]": "`qa.ts step`: CI steps that are not browsers" },
+  "codemap.ts": { '"gh"': "lists open issues for the code map" },
   "release-cut.ts": { "cmd": "git, gh and deno (`deno task release`)" },
   "release-upload.ts": { '"aws"': "uploads to the R2 bucket" },
   "residue.ts": { "unpacker()": "tar or unzip, opens omni.ja to count names" },
