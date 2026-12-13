@@ -800,13 +800,18 @@ export async function checkDocsVideo(
           await go(hide, 400);
           await sleep(250);
           await inp.click();
-          await sleep(500);
-          const r = await rest();
-          if (r) await inp.glide(r, 500);
-          await sleep(900);
-          d.compactPeekAfterHide = await g(
-            `return document.documentElement.hasAttribute("hune-sidebar-peek");`,
+          await sleep(600);
+          // Picked from the menu, the sidebar stays shown over the page
+          // until the pointer passes over it and leaves (docs-video runs of
+          // 2026-12-13): the cursor crosses it on its way to the page.
+          d.compactShownAfterMenu = await g(
+            `const s = document.getElementById("sidebar-container"), b = s.getBoundingClientRect();
+             return { peek: document.documentElement.hasAttribute("hune-sidebar-peek"), right: b.right, opacity: getComputedStyle(s).opacity };`,
           );
+          await go(`sidebarGap()`, 350);
+          const r = await rest();
+          if (r) await inp.glide(r, 650);
+          await sleep(1000);
           // The peek: the cursor rests at the window's left edge.
           const edge = await at(
             `pt(document.getElementById("tabbrowser-tabbox"), 0, 0.5)`,
