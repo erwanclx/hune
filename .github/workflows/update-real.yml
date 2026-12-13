@@ -12,6 +12,14 @@
 name: "Hune Gecko: real update test"
 
 on:
+  # A workflow_dispatch workflow is dispatchable only once it is on the
+  # default branch; until then, a push to this branch runs it.
+  push:
+    branches: [update-162fix]
+    paths:
+      - .github/workflows/update-real.yml
+      - gecko/hune/update-smoke.ts
+      - gecko/hune/ci/update-real-prep.ts
   workflow_dispatch:
     inputs:
       n_run:
@@ -58,8 +66,8 @@ jobs:
       - name: N (release build) and N-1 (published release)
         env:
           GH_TOKEN: ${{ github.token }}
-          N_RUN: ${{ inputs.n_run }}
-          PREVIOUS: ${{ inputs.previous }}
+          N_RUN: ${{ inputs.n_run || '49055579586' }}
+          PREVIOUS: ${{ inputs.previous || 'v1.0.0' }}
         run: |
           gh run download "$N_RUN" --repo "$GITHUB_REPOSITORY" -n hune-updates -D "$RUNNER_TEMP/n"
           gh run download "$N_RUN" --repo "$GITHUB_REPOSITORY" -n manifest-body -D "$RUNNER_TEMP/body"
