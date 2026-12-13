@@ -3473,3 +3473,7 @@ while it happens. Decisions in `docs/auto-update.md`.
   3336); the rule now matches the splitter without it (49045323313:
   split-symmetry and urlbar-typed green).
 - Nothing else changed for 1.0.1. Notes: `docs/notes-1.0.1.md`.
+
+## 2026-12-13 01:16 — release: 1.0.1
+
+- `deno task release`: hune/version.json 1.0.1, CHANGELOG.md, tag `v1.0.1` (first rollout 100 %).
