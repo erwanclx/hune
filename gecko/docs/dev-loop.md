@@ -1,7 +1,7 @@
 # Dev loop and CI
 
 How to see a change working fast, which CI run to start for what, and what
-cannot be made faster. Shipping a version: `releases.md`, "How to ship
+cannot be made faster. The rules every push follows (and why): `ci-rules.md`. Shipping a version: `releases.md`, "How to ship
 1.0.1".
 
 ## On your machine
@@ -14,7 +14,7 @@ cannot be made faster. Shipping a version: `releases.md`, "How to ship
 | Floorp's features (`browser-features/`, Vite and SolidJS) | the loose package build below, again | about 2 min |
 
 `check:fast` (`hune/check.ts --fast`) checks format, lint and types of the
-files changed since `origin/gecko` (`--base <ref>` for another), plus the
+files changed since `origin/main` (`--base <ref>` for another), plus the
 uncommitted ones, and runs only the test steps whose name matches a changed
 file, four at a time. It is for the edit loop: a commit still needs the
 full `check.ts`, and CI runs it.
@@ -47,9 +47,11 @@ bench on parallel runners that install that same build.
 
 | Run | Command | Time |
 | --- | --- | --- |
-| Everything (QA and visual bench) | `gh workflow run hune-gecko-test.yml --ref <branch>` | about 17 min (was about 28) |
-| One area, no visual bench | `... -f qa_preset=zoom -f visual=false` | about 13 min on 1 QA runner (was about 16 on 5) |
-| A few named checks | `... -f qa_only=urlbar-typed,rc18-fades -f visual=false` | about 12 min |
+| Every QA check | `gh workflow run hune-gecko-test.yml --ref <branch>` | about 17 min (was about 28) |
+| Every QA check and the visual bench | `... -f visual=true` | about 19 min |
+| One area | `... -f qa_preset=zoom` | about 13 min on 1 QA runner (was about 16 on 5) |
+| A few named checks | `... -f qa_only=urlbar-typed,rc18-fades` | about 10 min |
+| A flake, measured | `... -f qa_only=<check> -f repeat=8 -f times=3 -f retry=false` | see `ci-rules.md` |
 | On a pull request | label it `qa:smoke` or `qa:full` | as above |
 | Every night on the default branch | `hune-gecko-nightly.yml` (only when it moved) | about 17 min |
 
@@ -118,7 +120,7 @@ min), not by the QA.
   job (94 MB of small files), with or without Defender. Skipping it means
   downloading the same packages, which measured no faster.
 - **The visual bench** (7 to 9 min per theme and scale) captures every
-  screen; skip it (`visual=false`) when the interface is not touched.
+  screen; it runs when asked (`visual=true`, the nightly, `qa:full`).
 - **The release build** keeps the shipping installer packing (about 2 min
   of lzma2/ultra64) and runs every check before signing: a release is not
   the place to save minutes.

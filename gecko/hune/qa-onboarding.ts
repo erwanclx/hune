@@ -447,6 +447,25 @@ export async function openWelcome(
   m: Parameters<typeof openTab>[0],
   step: string,
 ): Promise<void> {
+  // On a profile whose tour was never done, Hune opens about:welcome by
+  // itself 1.5 to 6.5 s after hune-theme starts in the window (openWelcome)
+  // and selects that tab. A tab opened here before it went to the
+  // background: no focus, timers throttled, lists left empty (the flakes of
+  // rc14-import-icons, engines-brands, onboarding-spaces, logo-plates and
+  // import-extensions, gecko/docs/ci-rules.md). Let that tab open first.
+  await m.setContext("chrome");
+  await poll(
+    () =>
+      m.executeScript(`
+        if (Services.prefs.getBoolPref("hune.onboarding.done", false)) return true;
+        if (performance.now() > 12000) return true;
+        const tab = [...gBrowser.tabs].find((t) =>
+          t.linkedBrowser.currentURI.spec.startsWith("about:welcome"));
+        return !!tab && !tab.linkedBrowser.webProgress.isLoadingDocument;
+      `),
+    Boolean,
+    15,
+  );
   await openTab(m, `about:welcome?step=${step}`);
   await poll(
     () =>

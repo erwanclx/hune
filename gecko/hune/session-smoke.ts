@@ -119,7 +119,43 @@ try {
     Boolean,
   );
 
-  // A local page in the content process.
+  // First run: Hune's onboarding loads about:welcome into the first tab
+  // 1.5 s after the window starts, up to 5 s later while that tab is still
+  // loading (hune-theme, openWelcome). That load swaps the tab's browsing
+  // context to another process, so a navigation started in that tab before
+  // it lands in a discarded context ("Browsing context has been discarded",
+  // runs 48512998942, 48994514668 and four more). Wait until the welcome
+  // page has opened and finished loading, then work in a tab of our own.
+  steps.welcome = await poll(
+    () =>
+      m.executeScript(`
+        if (!Services.prefs.getBoolPref("hune.onboarding.shown", false)) {
+          return "not yet";
+        }
+        const tab = [...gBrowser.tabs].find((t) =>
+          t.linkedBrowser.currentURI.spec.startsWith("about:welcome"));
+        if (!tab) return "not yet";
+        return tab.linkedBrowser.webProgress.isLoadingDocument
+          ? "loading" : "loaded";
+      `),
+    (v: string) => v === "loaded",
+    30,
+  );
+
+  // A local page in the content process, in a new selected tab.
+  const before: string[] = await m.send("WebDriver:GetWindowHandles");
+  await m.executeScript(
+    "gBrowser.selectedTab = gBrowser.addTrustedTab('about:blank');",
+  );
+  const ownTab = await poll(
+    async () => {
+      const now: string[] = await m.send("WebDriver:GetWindowHandles");
+      return now.find((h) => !before.includes(h)) ?? "";
+    },
+    Boolean,
+  );
+  if (!ownTab) throw new Error("the new tab has no window handle");
+  await m.send("WebDriver:SwitchToWindow", { handle: ownTab });
   await m.setContext("content");
   await m.navigate(path.toFileUrl(page).href);
   steps.pageTitle = await m.getTitle();
@@ -132,9 +168,7 @@ try {
   await m.executeScript(
     "gBrowser.selectedTab = gBrowser.addTrustedTab('about:settings');",
   );
-  // The window list can change right after a first start (the tour window
-  // closes as the browser window opens): a handle that was discarded is
-  // looked up again.
+  // A handle that was discarded meanwhile is looked up again.
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
       const handles: string[] = await m.send("WebDriver:GetWindowHandles");

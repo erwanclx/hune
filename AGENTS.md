@@ -137,3 +137,15 @@ in use.
 - No "Floorp" or "Firefox" visible in the interface, except in the credits
   (`hune/strings.ts --check`).
 - Read [`docs/research/`](docs/research/README.md) before designing a subsystem.
+
+## CI rules
+
+Every failed run e-mails Thomas: fail less, never by skipping or loosening
+a check. Full text: [`gecko/docs/ci-rules.md`](gecko/docs/ci-rules.md).
+
+- Before every push (in `gecko/`): `deno run -A hune/check.ts` and `deno task test:host`.
+- Push a branch only when its targeted check passes locally; then one
+  targeted Windows run (`-f qa_only=<checks>`), one full run at the end, the whole report read.
+- Never rerun a failing check hoping it passes (one retry is automatic);
+  never hide an area with `qa_only`; never merge on a red tip.
+- One worktree and one short-lived branch per task, deleted once merged.

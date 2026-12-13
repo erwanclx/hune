@@ -12,10 +12,18 @@ From `gecko/`:
 - [ ] `deno task test:host`
 - [ ] Other (package built, `hune/smoke.ts`, `hune/strings.ts --check`):
 
-Windows test pass: add the label `qa:smoke` (smoke preset, about 13 min) or
-`qa:full` (every check and the visual bench, about 17 min). A check that
-failed once and passed when run again alone is listed as flaky in the run's
-summary: say here if this change could touch it.
+Windows test pass: add the label `qa:smoke` (smoke preset) or `qa:full`
+(every check and the visual bench) once the pull request is ready (drafts
+are skipped). A check that failed once and passed when run again alone is
+listed as flaky in the run's summary: say here if this change could touch it.
+
+CI rules (`gecko/docs/ci-rules.md`):
+
+- [ ] `check.ts` and `test:host` passed locally before every push
+- [ ] The targeted Windows run passed before the full one; the whole report read
+- [ ] No failing check rerun by hand hoping it passes; no area left out with `qa_only`
+- [ ] No flaky check introduced (a flaky one has an issue labelled `ci`)
+- [ ] The tip is green; the branch is deleted once merged
 
 ## Screenshots
 
