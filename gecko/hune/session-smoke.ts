@@ -142,26 +142,42 @@ try {
     30,
   );
 
-  // A local page in the content process, in a new selected tab.
-  const before: string[] = await m.send("WebDriver:GetWindowHandles");
-  await m.executeScript(
-    "gBrowser.selectedTab = gBrowser.addTrustedTab('about:blank');",
-  );
-  const ownTab = await poll(
-    async () => {
-      const now: string[] = await m.send("WebDriver:GetWindowHandles");
-      return now.find((h) => !before.includes(h)) ?? "";
-    },
-    Boolean,
-  );
-  if (!ownTab) throw new Error("the new tab has no window handle");
-  await m.send("WebDriver:SwitchToWindow", { handle: ownTab });
-  await m.setContext("content");
-  await m.navigate(path.toFileUrl(page).href);
-  steps.pageTitle = await m.getTitle();
-  steps.pageText = await m.executeScript(
-    "return document.getElementById('ok')?.textContent;",
-  );
+  // A local page in the content process, in a tab of our own. Marionette
+  // opens it and hands back its handle (WebDriver:NewWindow waits for the
+  // tab): a tab added by script and looked for among the handles was not
+  // always listed in time (run 49052303796, "the new tab has no window
+  // handle"). A tab whose context is swapped meanwhile is opened again,
+  // three times at most, each attempt recorded.
+  const fileUrl = path.toFileUrl(page).href;
+  const attempts: string[] = [];
+  for (let attempt = 1;; attempt++) {
+    try {
+      await m.setContext("chrome");
+      const opened = await m.send("WebDriver:NewWindow", {
+        type: "tab",
+        focus: true,
+      });
+      await m.send("WebDriver:SwitchToWindow", { handle: opened.handle });
+      await m.setContext("content");
+      await m.navigate(fileUrl);
+      steps.pageTitle = await m.getTitle();
+      steps.pageText = await m.executeScript(
+        "return document.getElementById('ok')?.textContent;",
+      );
+      break;
+    } catch (e) {
+      attempts.push(String(e instanceof Error ? e.message : e));
+      steps.pageAttempts = attempts;
+      if (attempt === 3 || !/discarded|no such window/i.test(String(e))) {
+        await m.setContext("chrome").catch(() => {});
+        steps.tabsAtFailure = await m.executeScript(
+          "return [...gBrowser.tabs].map((t) => t.linkedBrowser.currentURI.spec);",
+        ).catch((x: unknown) => String(x));
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
 
   // Hune's settings in a new tab.
   await m.setContext("chrome");

@@ -351,6 +351,11 @@ Deno.test("workflows: a push to another branch starts no heavy run", () => {
       );
     }
   }
+  // ...but every merge into main builds, installs and smoke-tests the
+  // package (a release needs it).
+  const portable = byFile("hune-gecko-windows.yml").doc.on.push;
+  assert(portable.branches.includes("main"), "portable on main");
+  assert(portable.paths.includes("gecko/**"), "portable on any gecko change");
   const pr = byFile("hune-gecko-pr-qa.yml").doc;
   for (const job of Object.values(pr.jobs) as Y[]) {
     assert(String(job.if).includes("draft"), "PR passes skip drafts");

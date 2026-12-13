@@ -41,6 +41,7 @@ Day-to-day commands: `dev-loop.md`.
 | Rule | Where |
 | --- | --- |
 | A push to a branch other than `main` or `release/*` starts no Windows workflow | `hune-gecko-windows.yml` (push: main, release/**), `hune-gecko-test.yml` (dispatch, call), `hune-bench.yml` (dispatch only), `release.yml` (tags) |
+| Every push to `main` (each merge) that touches `gecko/` builds the package and the installer, starts Hune (smoke, session smoke) and installs, upgrades and uninstalls it: a release needs it green | `hune-gecko-windows.yml` (push: main, release/**, paths gecko/**), checked by `workflows_test.ts` |
 | Windows passes on a pull request only when asked, never on a draft | `hune-gecko-pr-qa.yml`: labels `qa:smoke`, `qa:full` |
 | The cheap gate runs on every push to any branch that touches `gecko/` or `.github/` | `hune-gecko-checks.yml`: check.ts and host tests on Windows and Linux, actionlint (about 4 min) |
 | A newer run on the same branch cancels the older one | `concurrency` in checks, Windows portable, Windows test |

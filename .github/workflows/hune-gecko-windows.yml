@@ -1,7 +1,7 @@
 # Hune on Gecko: portable Windows x64 build.
 #
-# Runs on manual dispatch and on pushes to main and release/* that touch
-# packaging (package.ts, apply.ts, the installer, this workflow, gecko/ci/RUN).
+# Runs on manual dispatch and on every push to main and release/* that
+# touches gecko/ (Markdown aside) or this workflow.
 # A push to any other branch never starts it (gecko/docs/ci-rules.md). Runs
 # superseded by a newer push are cancelled.
 #
@@ -51,18 +51,13 @@ on:
         default: false
   push:
     branches: [main, "release/**"]
+    # Every change that can reach the package: after each merge into main
+    # the build, the installer and the smoke tests run (a release needs
+    # them green). Notes do not change the package.
     paths:
-      - gecko/ci/RUN
-      - gecko/hune/**
-      - gecko/browser-features/modules/modules/NoranekoStartup.sys.mts
-      - gecko/hune/package.ts
-      - gecko/hune/apply.ts
-      - gecko/hune/installer*
-      - gecko/hune/installer/**
-      - gecko/floorp-runtime.lock.json
+      - gecko/**
       - .github/workflows/hune-gecko-windows.yml
-      # Notes next to the code do not change the package.
-      - "!gecko/hune/**/*.md"
+      - "!gecko/**/*.md"
 
 # Deno's cache folder, out of the checkout (saved by green jobs only).
 env:
