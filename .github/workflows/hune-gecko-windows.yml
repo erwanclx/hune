@@ -208,7 +208,7 @@ jobs:
 
       - name: Session smoke test (page, settings, console, clean quit)
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.smoke }}
-        run: deno run -A hune/session-smoke.ts --target windows
+        run: deno run -A hune/qa.ts step session-smoke "blocks daily use" --retry --out _dist/hune-qa -- deno run -A hune/session-smoke.ts --target windows
 
       - name: No Firefox, Mozilla or Floorp text in the built package
         run: deno run -A hune/strings.ts --check
