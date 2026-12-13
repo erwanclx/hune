@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: How to write an issue
+    url: https://github.com/hune-browser/hune/blob/main/gecko/docs/codemap.md#writing-an-issue
+    about: The fields every issue states, and the code map that lists the files it touches.
   - name: Report a security vulnerability
     url: https://github.com/hune-browser/hune/security/policy
     about: Do not open a public issue. Follow SECURITY.md to report it privately.
