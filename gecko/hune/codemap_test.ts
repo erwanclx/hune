@@ -8,6 +8,14 @@
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import * as path from "@std/path";
 import { buildMap, functionsOf, renderVault, writeVault } from "./codemap.ts";
+import {
+  analyse,
+  healthInputs,
+  inLoop,
+  renderHealth,
+  spanOf,
+  touchedPatterns,
+} from "./codemap-health.ts";
 
 // Built paths, so the code map of the real tree does not read them as
 // mentions of its own files.
@@ -118,9 +126,9 @@ const TREE: Record<string, string> = {
   ].join("\n"),
 };
 
-async function fixture(): Promise<string> {
+async function fixture(tree = TREE): Promise<string> {
   const root = await Deno.makeTempDir({ prefix: "hune-codemap-" });
-  for (const [p, t] of Object.entries(TREE)) {
+  for (const [p, t] of Object.entries(tree)) {
     await Deno.mkdir(path.dirname(path.join(root, p)), { recursive: true });
     await Deno.writeTextFile(path.join(root, p), t);
   }
@@ -232,4 +240,123 @@ Deno.test("code map: functions with multi-line parameters keep their body", () =
   ].join("\n"));
   assertEquals(fns.map((f) => f.name), ["a", "b"]);
   assertStringIncludes(fns[0].body, "b();");
+});
+
+// The health layer on the same tree plus one example of each problem: a
+// pref set twice with two values and one without a reason, a module nothing
+// loads (with a timer, an observer, sync IO and a log), a Floorp file that
+// names Hune outside TOUCHED.md, a doc naming a missing file, a test no
+// check.ts step runs, an undefined custom property, an import cycle and a
+// copied block.
+const copied = Array.from(
+  { length: 16 },
+  (_, i) => `export const v${i} = compute("value-${i}", ${i});`,
+).join("\n");
+const HEALTH_TREE: Record<string, string> = {
+  ...TREE,
+  [`${G}hune/prefs/sidebar.js`]: [
+    "// Foo off in the sidebar file (appended later, so it wins).",
+    'pref("hune.foo.on", false);',
+    "",
+    'pref("hune.bar.noreason", 1);',
+    "",
+  ].join("\n"),
+  [`${G}hune/chrome/modules/HuneDead.sys.mjs`]: [
+    "// Nothing loads this module.",
+    "export function unusedThing(file) {",
+    "  console.log(file.exists());",
+    "  Services.obs.addObserver(unusedThing, 'quit-application');",
+    "  setInterval(unusedThing, 250);",
+    "}",
+    "",
+  ].join("\n"),
+  [`${G}browser-features/chrome/common/other/index.ts`]: [
+    "// Hune: changed by hand.",
+    'export const x = "hune-thing";',
+    "",
+  ].join("\n"),
+  [`${G}docs/foo.md`]:
+    "# Foo\n\nHune reads `hune/chrome/modules/Gone.sys.mjs`.\n",
+  [`${G}hune/orphan_test.ts`]: 'Deno.test("orphan", () => {});\n',
+  [`${G}hune/chrome/theme/bar.css`]: "#x { color: var(--hune-missing); }\n",
+  [`${G}hune/cyc-a.ts`]:
+    'import { b } from "./cyc-b.ts";\nexport const a = () => b;\n',
+  [`${G}hune/cyc-b.ts`]:
+    'import { a } from "./cyc-a.ts";\nexport const b = () => a;\n',
+  [`${G}hune/dup-a.ts`]: copied + "\n",
+  [`${G}hune/dup-b.ts`]: copied + "\n",
+};
+
+Deno.test("code health: each analysis finds its example, deterministically", async () => {
+  const root = await fixture(HEALTH_TREE);
+  try {
+    const map = await buildMap(root);
+    const h = analyse(await healthInputs(root, map, false));
+    const find = (analysis: string, part: string) =>
+      h.findings.find((f) => f.analysis === analysis && f.title.includes(part));
+    assertEquals(find("prefs", "hune.foo.on is set in 2 files")?.severity, "A");
+    assertEquals(find("prefs", "without a reason")?.evidence[0].line, 4);
+    assert(find("prefs", "set but read by no"));
+    assert(find("dead-files", "HuneDead.sys.mjs"));
+    assert(find("dead-exports", "HuneDead.sys.mjs"));
+    assert(find("timers", "every 250 ms, never cleared"));
+    assert(find("listeners", "Services.obs observer"));
+    assert(find("sync-io", "HuneDead.sys.mjs"));
+    assert(find("console", "HuneDead.sys.mjs"));
+    assertEquals(find("drift", "other/index.ts")?.severity, "A");
+    assert(!find("drift", "Startup.sys.mts"));
+    assert(find("docs-drift", "docs/foo.md"));
+    assertEquals(
+      find("coverage", "check.ts never runs")?.evidence[0].path,
+      `${G}hune/orphan_test.ts`,
+    );
+    assert(find("css-vars", "--hune-missing"));
+    assert(find("cycles", "Cycle of 2 files"));
+    assert(find("duplicates", "dup-a.ts"));
+
+    const notes = renderHealth(map, h);
+    const idx = notes.get("health/00-health.md")!;
+    assertStringIncludes(idx, "| [[health-prefs\\|Prefs]] |");
+    const a = h.findings.find((f) => f.severity === "A")!;
+    assertStringIncludes(idx, `[[health-${a.id}|${a.id}]]`);
+    assert(notes.has(`health/findings/health-${a.id}.md`));
+    assertStringIncludes(
+      notes.get("health/health-sync-io.md")!,
+      "[[gecko-hune-chrome-modules-HuneDead.sys.mjs|hune/chrome/modules/HuneDead.sys.mjs:3]]",
+    );
+    const again = renderHealth(
+      map,
+      analyse(await healthInputs(root, map, false)),
+    );
+    assertEquals([...again], [...notes]);
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("code health: function spans, loops, TOUCHED globs", () => {
+  assertEquals(
+    spanOf("const f = () =>\n  g(1);\nconst h = 2;\n").split("\n").length,
+    2,
+  );
+  assertEquals(
+    spanOf("function f(a) {\n  if (a) {\n    b();\n  }\n}\nx();").split("\n")
+      .length,
+    5,
+  );
+  const lines = [
+    "function f(xs) {",
+    "  for (const x of xs) {",
+    "    x.getBoundingClientRect();",
+    "  }",
+    "}",
+  ];
+  assert(inLoop(lines, 2));
+  assert(!inLoop(lines, 1));
+  const pats = touchedPatterns(
+    "| `browser-features/**` | names |\n| `libs/{a,b}/*.ts` | x |",
+  );
+  assert(pats.some((p) => p.re.test("gecko/browser-features/chrome/x/y.ts")));
+  assert(pats.some((p) => p.re.test("gecko/libs/b/c.ts")));
+  assert(!pats.some((p) => p.re.test("gecko/libs/b/d/c.ts")));
 });

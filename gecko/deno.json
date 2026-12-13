@@ -86,6 +86,7 @@
     "autotest:quick": "deno run -A hune/autotest.ts run --quick",
     "release": "deno run -A hune/release-cut.ts",
     "map": "deno run --allow-read --allow-write --allow-run=gh hune/codemap.ts",
+    "map:health": "deno run --allow-read --allow-write --allow-run=gh,git hune/codemap-health.ts",
     "check:fast": "deno run -A hune/check.ts --fast",
     "dev:chrome": "deno run -A hune/dev-chrome.ts",
     "test:host": "deno test --allow-read --allow-write tools/src/ tools/design-matrix/",
