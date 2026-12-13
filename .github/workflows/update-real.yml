@@ -12,14 +12,6 @@
 name: "Hune Gecko: real update test"
 
 on:
-  # A workflow_dispatch workflow is dispatchable only once it is on the
-  # default branch; until then, a push to this branch runs it.
-  push:
-    branches: [update-162fix]
-    paths:
-      - .github/workflows/update-real.yml
-      - gecko/hune/update-smoke.ts
-      - gecko/hune/ci/update-real-prep.ts
   workflow_dispatch:
     inputs:
       n_run:
