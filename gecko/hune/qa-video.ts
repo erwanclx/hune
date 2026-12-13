@@ -319,14 +319,14 @@ const pt = (el, fx = 0.5, fy = 0.5) => {
   return [Math.round(x * k), Math.round(y * k)];
 };
 const tabOf = (end) => gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec.endsWith(end));
-const sidebarGap = () => {
+const sidebarGap = (right = 0) => {
   const sb = document.getElementById("sidebar-container").getBoundingClientRect();
   const tabs = gBrowser.visibleTabs.map((t) => t.getBoundingClientRect()).filter((b) => b.height);
   const bar = document.getElementById("hune-spaces")?.getBoundingClientRect();
   const lo = Math.max(...tabs.map((b) => b.bottom), sb.top + 120);
   const hi = bar && bar.height ? bar.top : sb.bottom - 60;
   const k = devicePixelRatio;
-  return [Math.round((mozInnerScreenX + sb.left + sb.width / 2) * k), Math.round((mozInnerScreenY + (lo + hi) / 2) * k)];
+  return [Math.round((mozInnerScreenX + (right ? sb.right - right : sb.left + sb.width / 2)) * k), Math.round((mozInnerScreenY + (lo + hi) / 2) * k)];
 };
 `;
 
@@ -790,7 +790,7 @@ export async function checkDocsVideo(
           await inp.send("up");
           await sleep(1000);
           // Hide the sidebar through the layout menu (a right click).
-          await go(`sidebarGap()`, 550);
+          await go(`sidebarGap(14)`, 550);
           await sleep(200);
           await inp.click(true);
           const hide =
@@ -800,10 +800,13 @@ export async function checkDocsVideo(
           await go(hide, 400);
           await sleep(250);
           await inp.click();
-          await sleep(900);
+          await sleep(500);
           const r = await rest();
           if (r) await inp.glide(r, 500);
-          await sleep(500);
+          await sleep(900);
+          d.compactPeekAfterHide = await g(
+            `return document.documentElement.hasAttribute("hune-sidebar-peek");`,
+          );
           // The peek: the cursor rests at the window's left edge.
           const edge = await at(
             `pt(document.getElementById("tabbrowser-tabbox"), 0, 0.5)`,
