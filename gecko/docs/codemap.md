@@ -70,6 +70,39 @@ Screenshots with personal data (emails, names, accounts) are never attached
 or quoted: describe them. One issue per problem. An issue is closed only
 with the evidence (a commit, a release or a check).
 
+## Health
+
+`deno task map:health` writes the vault, then `health/` in it: what in
+Hune's code could be removed, split, made lighter or tested
+(`hune/codemap-health.ts`, about ten seconds). `00-health.md` counts the
+findings per analysis; each analysis has a note with its findings and
+evidence (file, line, link to the file's note), and each finding of
+severity A or B a note of its own in `health/findings/`. Severity: **A** fix
+now, **B** worth doing, **C** nice to have.
+
+The analyses: files nothing loads, exports no other file names, CSS rules
+nothing sets, custom properties defined but never read or read but never
+defined; prefs set but never read, read but never set, without a reason,
+set twice or with two values, read in a handler or a loop; import cycles,
+hotspots (most depended on, depending on the most), privileged modules
+building DOM; Floorp files that name Hune outside `TOUCHED.md`, its rows
+whose file is gone or that no Hune commit changed; biggest files, longest
+functions, functions with the most branches, copied blocks of 15 lines or
+more, helpers repeated across `qa-*.ts`; listeners and observers never
+removed, `setInterval` and self-scheduling loops, each feature's `init()`
+work and the startup categories, synchronous IO, heavy CSS (`:has()`,
+universal selectors, `backdrop-filter`), layout reads in loops,
+`console.log`, eager module loads; files no test or QA check reaches, tests
+`check.ts` never runs; paths and prefs the docs name that no longer exist.
+
+To keep false positives down it reads Floorp's tree as a corpus (a name
+Floorp uses is not dead), follows paths built from a folder
+(`locales/${code}.js`), counts tools named in the docs as used, and skips
+a CSS name whose stem a script holds. Each analysis note says what it
+cannot see; a finding is a lead to read, not a verdict. The report is not
+committed: read it before opening an issue, and name the finding's note in
+the issue.
+
 ## Limits
 
 The map reads files with regular expressions, not a parser. It follows
